@@ -74,9 +74,9 @@
                                     <segmentedCell key="cell" borderStyle="border" alignment="left" style="rounded" trackingMode="selectOne" id="154">
                                         <font key="font" metaFont="system"/>
                                         <segments>
-                                            <segment label="VNC" width="60" selected="YES"/>
-                                            <segment label="ARD" width="60" tag="2"/>
+                                            <segment label="ARD" width="60" selected="YES" tag="2"/>
                                             <segment label="RDP" width="60" tag="1"/>
+                                            <segment label="VNC" width="60"/>
                                         </segments>
                                     </segmentedCell>
                                     <connections>

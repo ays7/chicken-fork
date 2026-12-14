@@ -1092,31 +1092,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "VNC"
+            "value" : "ARD"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "VNC"
+            "value" : "ARD"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "VNC"
+            "value" : "ARD"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "VNC"
+            "value" : "ARD"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "VNC"
+            "value" : "ARD"
           }
         }
       }
@@ -1127,31 +1127,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ARD"
+            "value" : "RDP"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ARD"
+            "value" : "RDP"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ARD"
+            "value" : "RDP"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ARD"
+            "value" : "RDP"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ARD"
+            "value" : "RDP"
           }
         }
       }
@@ -1162,31 +1162,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "RDP"
+            "value" : "VNC"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "RDP"
+            "value" : "VNC"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "RDP"
+            "value" : "VNC"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "RDP"
+            "value" : "VNC"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "RDP"
+            "value" : "VNC"
           }
         }
       }
