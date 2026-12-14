@@ -130,15 +130,6 @@
     memcpy(&rawNameLen, bytes + 20, sizeof(rawNameLen));
     pendingNameLength = ntohl(rawNameLen);
 
-    if ([connection negotiatedApple889] && pendingNameLength == 2) {
-        // Extended Apple ServerInit: 2-byte "00 00" placeholder + u32 flags + 16-byte accepted-message bitmap
-        ByteBlockReader *extReader = [[ByteBlockReader alloc] initTarget:self
-                                                                  action:@selector(setAppleExtendedBlock:)
-                                                                    size:22];
-        [connection setReader:extReader];
-        return;
-    }
-
     if (pendingNameLength == 0) {
         [self setName:@""];
         return;
@@ -150,28 +141,37 @@
     [connection setReader:rawNameReader];
 }
 
-- (void)setAppleExtendedBlock:(NSData *)extData
-{
-    const uint8_t *bytes = (const uint8_t *)[extData bytes];
-    uint32_t rawFlags = 0;
-    memcpy(&rawFlags, bytes + 2, sizeof(rawFlags));
-    uint32_t flags = ntohl(rawFlags);
-    const uint8_t *bitmap = bytes + 6;
-    [msg setAppleExtendedFlags:flags acceptedMessages:bitmap];
-
-    DiagnosticLog(DiagnosticLogLevelBasic,
-                  @"Apple Extended ServerInit: flags=0x%08X, bitmap=%02X %02X %02X %02X %02X..., curtainSupported=%@",
-                  flags, bitmap[0], bitmap[1], bitmap[2], bitmap[3], bitmap[4],
-                  [msg supportsAppleMessageType:rfbAppleSetCurtain] ? @"YES" : @"NO");
-
-    [nameReader readString];
-}
-
 - (void)setRawNameData:(NSData *)nameData
 {
-    NSString *decoded = [[NSString alloc] initWithData:nameData encoding:NSUTF8StringEncoding];
+    NSData *displayNameData = nameData;
+    const uint8_t *bytes = (const uint8_t *)[nameData bytes];
+    NSUInteger len = [nameData length];
+
+    // Apple Extended ServerInit packs: 00 00 | u32 flags | 16-byte accepted-messages bitmap | UTF-8 desktop name
+    // inside the single ServerInit nameLength payload.
+    if ([connection negotiatedApple889] && len >= 22 && bytes[0] == 0x00 && bytes[1] == 0x00) {
+        uint32_t rawFlags = 0;
+        memcpy(&rawFlags, bytes + 2, sizeof(rawFlags));
+        uint32_t flags = ntohl(rawFlags);
+        const uint8_t *bitmap = bytes + 6;
+        [msg setAppleExtendedFlags:flags acceptedMessages:bitmap];
+
+        DiagnosticLog(DiagnosticLogLevelBasic,
+                      @"Apple Extended ServerInit: flags=0x%08X, bitmap=%02X %02X %02X %02X %02X..., curtainSupported=%@",
+                      flags, bitmap[0], bitmap[1], bitmap[2], bitmap[3], bitmap[4],
+                      [msg supportsAppleMessageType:rfbAppleSetCurtain] ? @"YES" : @"NO");
+
+        NSUInteger nameOffset = 22;
+        NSUInteger nameLen = len - nameOffset;
+        while (nameLen > 0 && bytes[nameOffset + nameLen - 1] == 0x00) {
+            nameLen--;
+        }
+        displayNameData = [NSData dataWithBytes:(bytes + nameOffset) length:nameLen];
+    }
+
+    NSString *decoded = [[NSString alloc] initWithData:displayNameData encoding:NSUTF8StringEncoding];
     if (!decoded) {
-        decoded = [[NSString alloc] initWithData:nameData encoding:NSISOLatin1StringEncoding];
+        decoded = [[NSString alloc] initWithData:displayNameData encoding:NSISOLatin1StringEncoding];
     }
     [self setName:decoded ?: @""];
 }
