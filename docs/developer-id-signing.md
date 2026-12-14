@@ -100,7 +100,7 @@ base64 -i ~/Downloads/AuthKey_*.p8 | pbcopy
 
 ## Step 5: Configure GitHub Repository Secrets
 
-In your GitHub repository (e.g. `ays7/chicken`):
+In your GitHub repository (e.g. `ays7/chicken-fork`):
 1. Navigate to: **Settings → Secrets and variables → Actions**.
 2. Click **New repository secret** for each of the following:
 

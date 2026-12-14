@@ -133,7 +133,7 @@
 
 - (IBAction)showHelp: (id)sender
 {
-	NSURL *url = [NSURL URLWithString: @"https://ays7.github.io/chicken/"];
+	NSURL *url = [NSURL URLWithString: @"https://ays7.github.io/chicken-fork/"];
 	if (url) {
 		[[NSWorkspace sharedWorkspace] openURL: url];
 	}

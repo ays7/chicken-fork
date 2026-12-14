@@ -1932,31 +1932,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "released under the GNU Public License\nsource code available at https://github.com/ays7/chicken"
+            "value" : "released under the GNU Public License\nsource code available at https://github.com/ays7/chicken-fork"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "publié sous licence GNU GPL\ncode source disponible sur https://github.com/ays7/chicken"
+            "value" : "publié sous licence GNU GPL\ncode source disponible sur https://github.com/ays7/chicken-fork"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "rilasciato sotto licenza GNU GPL\ncodice sorgente disponibile su https://github.com/ays7/chicken"
+            "value" : "rilasciato sotto licenza GNU GPL\ncodice sorgente disponibile su https://github.com/ays7/chicken-fork"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GNU General Public License の下で公開\nソースコード：https://github.com/ays7/chicken"
+            "value" : "GNU General Public License の下で公開\nソースコード：https://github.com/ays7/chicken-fork"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "випущено під ліцензією GNU GPL\nвихідний код доступний на https://github.com/ays7/chicken"
+            "value" : "випущено під ліцензією GNU GPL\nвихідний код доступний на https://github.com/ays7/chicken-fork"
           }
         }
       }
