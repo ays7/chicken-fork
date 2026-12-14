@@ -49,7 +49,7 @@
         _useRetina = NO;
         _rdpScaleFactor = 0;
 
-        _remoteProtocol = RemoteProtocolVNC;
+        _remoteProtocol = RemoteProtocolARD;
         _username = nil;
         _rdpAudioMode = 0;
         _rdpRedirectClipboard = YES;

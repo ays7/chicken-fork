@@ -65,7 +65,7 @@
 		[shortcutConflictLabel setHidden:YES];
 		[shortcutConflictLabel setStringValue:@""];
 		[self applyStaticTooltips];
-		[self layoutForProtocol:RemoteProtocolVNC];
+		[self layoutForProtocol:RemoteProtocolARD];
 		
 		NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
 		[nc addObserver:self
@@ -144,40 +144,33 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 	[self updateView:nil];
 }
 	
-- (NSInteger)segmentIndexForProtocol:(RemoteProtocol)proto
+- (RemoteProtocol)selectedProtocol
 {
-    NSInteger count = [protocolControl segmentCount];
-    for (NSInteger i = 0; i < count; i++) {
-        if ([[protocolControl cell] tagForSegment:i] == (NSInteger)proto) {
-            return i;
-        }
+    NSMenuItem *item = [protocolControl selectedItem];
+    if (item) {
+        return (RemoteProtocol)[item tag];
     }
-    return 0;
-}
-
-- (RemoteProtocol)protocolForSelectedSegment
-{
-    NSInteger seg = [protocolControl selectedSegment];
-    if (seg >= 0 && seg < [protocolControl segmentCount]) {
-        return (RemoteProtocol)[[protocolControl cell] tagForSegment:seg];
-    }
-    return RemoteProtocolVNC;
+    return RemoteProtocolARD;
 }
 
 - (void)applyStaticTooltips
 {
-    NSInteger segCount = [protocolControl segmentCount];
-    for (NSInteger i = 0; i < segCount; i++) {
-        NSInteger tag = [[protocolControl cell] tagForSegment:i];
+    for (NSMenuItem *item in [protocolControl itemArray]) {
+        NSInteger tag = [item tag];
         if (tag == RemoteProtocolARD) {
-            [protocolControl setToolTip:NSLocalizedString(@"ConnTip_ProtocolARD", nil) forSegment:i];
+            [item setTitle:NSLocalizedString(@"ProtocolMenuARD", nil)];
+            [item setToolTip:NSLocalizedString(@"ConnTip_ProtocolARD", nil)];
         } else if (tag == RemoteProtocolRDP) {
-            [protocolControl setToolTip:NSLocalizedString(@"ConnTip_ProtocolRDP", nil) forSegment:i];
+            [item setTitle:NSLocalizedString(@"ProtocolMenuRDP", nil)];
+            [item setToolTip:NSLocalizedString(@"ConnTip_ProtocolRDP", nil)];
         } else if (tag == RemoteProtocolVNC) {
-            [protocolControl setToolTip:NSLocalizedString(@"ConnTip_ProtocolVNC", nil) forSegment:i];
+            [item setTitle:NSLocalizedString(@"ProtocolMenuVNC", nil)];
+            [item setToolTip:NSLocalizedString(@"ConnTip_ProtocolVNC", nil)];
         }
     }
-    [protocolLabel setToolTip:NSLocalizedString(@"ConnTip_ProtocolLabel", nil)];
+    NSString *protoTip = NSLocalizedString(@"ConnTip_ProtocolLabel", nil);
+    [protocolControl setToolTip:protoTip];
+    [protocolLabel setToolTip:protoTip];
 
     NSString *displayTip = NSLocalizedString(@"ConnTip_Display", nil);
     [display setToolTip:displayTip];
@@ -319,7 +312,7 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
         }
     }
 
-    SET_POS_XY(protocolControl, ctrlX, 463);
+    SET_RECT_XWY(protocolControl, ctrlX - 3.0, fieldW + 6.0, 463);
     SET_RECT_XWY(hostName, ctrlX, fieldW, 433);
     SET_RECT_XWY(username, ctrlX, fieldW, 399);
     SET_POS(usernameLabel, 401);
@@ -407,7 +400,9 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     if (mServer != nil)
 	{
         RemoteProtocol proto = [mServer remoteProtocol];
-        [protocolControl setSelectedSegment:[self segmentIndexForProtocol:proto]];
+        if (![protocolControl selectItemWithTag:(NSInteger)proto]) {
+            [protocolControl selectItemWithTag:(NSInteger)RemoteProtocolARD];
+        }
         [self layoutForProtocol:proto];
 
         [protocolControl setEnabled: YES];
@@ -722,7 +717,7 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 {
     if (nil != mServer)
     {
-        RemoteProtocol newProto = [self protocolForSelectedSegment];
+        RemoteProtocol newProto = [self selectedProtocol];
         [mServer setRemoteProtocol:newProto];
         [self updateView:nil];
     }

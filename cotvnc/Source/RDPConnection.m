@@ -33,6 +33,12 @@
 #include <freerdp/client/cmdline.h>
 #include <freerdp/event.h>
 #include <winpr/synch.h>
+#include <sys/socket.h>
+#include <netdb.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <unistd.h>
+#include <errno.h>
 #include <winpr/input.h>
 #include <mach/mach_time.h>
 
@@ -454,8 +460,87 @@ enum {
     [workerThread start];
 }
 
-- (NSString *)_userFriendlyErrorMessageForCode:(UINT32)err fallback:(const char *)errStr
+- (NSInteger)_probeRFBBannerOnHost:(NSString *)host port:(int)port
 {
+    if (!host || [host length] == 0 || port <= 0)
+        return 0;
+
+    char portBuf[16];
+    snprintf(portBuf, sizeof(portBuf), "%d", port);
+
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+
+    struct addrinfo *res = NULL;
+    if (getaddrinfo([host UTF8String], portBuf, &hints, &res) != 0 || !res)
+        return 0;
+
+    NSInteger detected = 0;
+    for (struct addrinfo *ai = res; ai != NULL && detected == 0; ai = ai->ai_next)
+    {
+        int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (fd < 0)
+            continue;
+
+        int flags = fcntl(fd, F_GETFL, 0);
+        if (flags >= 0)
+            fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+
+        int rc = connect(fd, ai->ai_addr, ai->ai_addrlen);
+        if (rc < 0 && errno != EINPROGRESS)
+        {
+            close(fd);
+            continue;
+        }
+
+        if (rc < 0)
+        {
+            struct pollfd pfd = { .fd = fd, .events = POLLOUT };
+            if (poll(&pfd, 1, 300) <= 0)
+            {
+                close(fd);
+                continue;
+            }
+            int soErr = 0;
+            socklen_t soLen = sizeof(soErr);
+            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &soLen) != 0 || soErr != 0)
+            {
+                close(fd);
+                continue;
+            }
+        }
+
+        char banner[13];
+        size_t got = 0;
+        while (got < 12)
+        {
+            struct pollfd pfd = { .fd = fd, .events = POLLIN };
+            if (poll(&pfd, 1, 300) <= 0)
+                break;
+            ssize_t n = recv(fd, banner + got, 12 - got, 0);
+            if (n <= 0)
+                break;
+            got += (size_t)n;
+        }
+        close(fd);
+
+        if (got >= 11 && strncmp(banner, "RFB 003.889", 11) == 0)
+            detected = 2;
+        else if (got >= 4 && strncmp(banner, "RFB ", 4) == 0)
+            detected = 1;
+    }
+
+    freeaddrinfo(res);
+    return detected;
+}
+
+- (NSString *)_userFriendlyErrorMessageForCode:(UINT32)err fallback:(const char *)errStr isProtocolMismatch:(BOOL *)outMismatch
+{
+    if (outMismatch)
+        *outMismatch = NO;
+
     switch (err)
     {
         case FREERDP_ERROR_CONNECT_LOGON_FAILURE:
@@ -479,6 +564,35 @@ enum {
             return NSLocalizedString(@"Your account has expired.", nil);
         case FREERDP_ERROR_CONNECT_ACCOUNT_RESTRICTION:
             return NSLocalizedString(@"Logon was denied due to an account restriction.", nil);
+        case FREERDP_ERROR_CONNECT_TRANSPORT_FAILED:
+        case FREERDP_ERROR_SECURITY_NEGO_CONNECT_FAILED:
+        case FREERDP_ERROR_TLS_CONNECT_FAILED:
+        {
+            NSString *probeHost = (sshTunnel != nil) ? @"127.0.0.1" : [server_ host];
+            int configuredPort = [server_ port] > 0 ? [server_ port] : 3389;
+            int probePort = (sshTunnel != nil) ? [sshTunnel localPort] : configuredPort;
+            NSInteger rfbKind = [self _probeRFBBannerOnHost:probeHost port:probePort];
+            if (rfbKind == 2)
+            {
+                if (outMismatch) *outMismatch = YES;
+                return NSLocalizedString(@"RDPProtocolMismatchARD", nil);
+            }
+            if (rfbKind == 1)
+            {
+                if (outMismatch) *outMismatch = YES;
+                return NSLocalizedString(@"RDPProtocolMismatchVNC", nil);
+            }
+            if (configuredPort >= 5900 && configuredPort <= 5999)
+            {
+                if (outMismatch) *outMismatch = YES;
+                return [NSString stringWithFormat:NSLocalizedString(@"RDPProtocolMismatchPort", nil), configuredPort];
+            }
+            if (err == FREERDP_ERROR_CONNECT_TRANSPORT_FAILED)
+            {
+                return [NSString stringWithFormat:NSLocalizedString(@"RDPTransportFailedHint", nil), configuredPort];
+            }
+            return errStr ? [NSString stringWithFormat:@"%s (0x%08X)", errStr, err] : @"RDP connection failed";
+        }
         default:
             return errStr ? [NSString stringWithFormat:@"%s (0x%08X)", errStr, err] : @"RDP connection failed";
     }
@@ -523,7 +637,8 @@ enum {
                 });
                 return;
             }
-            NSString *reason = [self _userFriendlyErrorMessageForCode:err fallback:errStr];
+            BOOL isProtocolMismatch = NO;
+            NSString *reason = [self _userFriendlyErrorMessageForCode:err fallback:errStr isProtocolMismatch:&isProtocolMismatch];
             if ([self _isRetryableAuthError:err])
             {
                 NSString *attemptedUser = [self->username copy];
@@ -533,6 +648,11 @@ enum {
                     if (self->session)
                         [self->session rdpAuthenticationFailed:reason lastUsername:attemptedUser];
                 });
+                return;
+            }
+            if (isProtocolMismatch)
+            {
+                [self performSelectorOnMainThread:@selector(notifyProtocolMismatch:) withObject:reason waitUntilDone:NO];
                 return;
             }
             [self performSelectorOnMainThread:@selector(notifyDisconnected:) withObject:reason waitUntilDone:NO];
@@ -728,6 +848,15 @@ enum {
     if (session)
     {
         [session terminateConnection:reason ? reason : @"Connection closed"];
+    }
+}
+
+- (void)notifyProtocolMismatch:(NSString *)reason
+{
+    NSLog(@"[RDPConnection] notifyProtocolMismatch: %@", reason);
+    if (session)
+    {
+        [session terminateConnectionWithoutReconnect:reason ? reason : @"Connection closed"];
     }
 }
 

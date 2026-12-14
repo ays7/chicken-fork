@@ -33,7 +33,7 @@
 @interface ServerDataViewController : NSWindowController
                                             <ConnectionWaiterDelegate, NSControlTextEditingDelegate, ConnectionShortcutRecorderDelegate>
 {
-    IBOutlet __weak NSSegmentedControl *protocolControl;
+    IBOutlet __weak NSPopUpButton *protocolControl;
     IBOutlet __weak NSTextField *protocolLabel;
     IBOutlet __weak NSTextField *hostLabel;
     IBOutlet __weak NSTextField *displayLabel;

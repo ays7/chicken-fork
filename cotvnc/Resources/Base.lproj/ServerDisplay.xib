@@ -69,21 +69,24 @@
                             <rect key="frame" x="1" y="1" width="386" height="497"/>
                             <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                             <subviews>
-                                <segmentedControl verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="150">
-                                    <rect key="frame" x="140" y="463" width="192" height="24"/>
+                                <popUpButton verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="150">
+                                    <rect key="frame" x="137" y="463" width="246" height="25"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
-                                    <segmentedCell key="cell" borderStyle="border" alignment="left" style="rounded" trackingMode="selectOne" id="154">
-                                        <font key="font" metaFont="system"/>
-                                        <segments>
-                                            <segment label="ARD" width="60" selected="YES" tag="2"/>
-                                            <segment label="RDP" width="60" tag="1"/>
-                                            <segment label="VNC" width="60"/>
-                                        </segments>
-                                    </segmentedCell>
+                                    <popUpButtonCell key="cell" type="push" title="ARD — Apple Remote Desktop (Mac)" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" selectedItem="proto-item-ard" id="154">
+                                        <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
+                                        <font key="font" metaFont="menu"/>
+                                        <menu key="menu" id="proto-menu-1">
+                                            <items>
+                                                <menuItem title="ARD — Apple Remote Desktop (Mac)" state="on" tag="2" id="proto-item-ard"/>
+                                                <menuItem title="RDP — Microsoft Remote Desktop" tag="1" id="proto-item-rdp"/>
+                                                <menuItem title="VNC — Classic RFB" id="proto-item-vnc"/>
+                                            </items>
+                                        </menu>
+                                    </popUpButtonCell>
                                     <connections>
                                         <action selector="protocolChanged:" target="-2" id="155"/>
                                     </connections>
-                                </segmentedControl>
+                                </popUpButton>
                                 <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" fixedFrame="YES" preferredMaxLayoutWidth="130" translatesAutoresizingMaskIntoConstraints="NO" id="151">
                                     <rect key="frame" x="4" y="467" width="130" height="17"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>

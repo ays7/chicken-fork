@@ -113,6 +113,7 @@ ConnectionWaiterDelegate>
 
 - (void)paste:(id)sender;
 - (void)terminateConnection:(NSString*)aReason;
+- (void)terminateConnectionWithoutReconnect:(NSString*)aReason;
 - (void)authenticationFailed:(NSString *)aReason;
 - (BOOL)promptForRDPCredentialsWithTitle:(NSString *)title
                                  message:(NSString *)message

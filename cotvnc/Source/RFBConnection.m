@@ -242,7 +242,10 @@
     [aVersion getBytes: cStr length: 12];
     cStr[12] = '\0';
 	if (sscanf(cStr, rfbProtocolVersionFormat, &serverMajorVersion, &serverMinorVersion) < 2) {
-        [session terminateConnection: NSLocalizedString(@"NotVNC", nil)];
+        NSString *msg = ([server_ port] == 3389)
+            ? NSLocalizedString(@"RFBProtocolMismatchRDP", nil)
+            : NSLocalizedString(@"RFBProtocolMismatchGeneric", nil);
+        [session terminateConnectionWithoutReconnect:msg];
         return;
     }
 	

@@ -578,7 +578,7 @@ static ServerDataManager* gInstance = nil;
 		return;
 	}
 	BOOL changed = NO;
-	if (![server hasSavedProtocol] && [server remoteProtocol] != RemoteProtocolARD) {
+	if ([server remoteProtocol] != RemoteProtocolARD) {
 		[server setRemoteProtocol:RemoteProtocolARD];
 		changed = YES;
 	}
