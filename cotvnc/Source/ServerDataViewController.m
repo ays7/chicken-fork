@@ -589,20 +589,6 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     {
         RemoteProtocol newProto = [self protocolForSelectedSegment];
         [mServer setRemoteProtocol:newProto];
-        if (newProto == RemoteProtocolRDP)
-        {
-            if (![mServer profile] || [[[mServer profile] profileName] isEqualToString:@"default"])
-            {
-                [mServer setProfileName:@"Windows"];
-            }
-        }
-        else
-        {
-            if ([[[mServer profile] profileName] isEqualToString:@"Windows"])
-            {
-                [mServer setProfileName:@"default"];
-            }
-        }
         [self updateView:nil];
     }
 }

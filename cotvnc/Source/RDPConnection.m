@@ -1353,8 +1353,6 @@ enum {
 {
     Profile *p = [server_ profile];
     if (p) return p;
-    Profile *winProf = [[ProfileDataManager sharedInstance] profileForKey:@"Windows"];
-    if (winProf) return winProf;
     return [[ProfileDataManager sharedInstance] defaultProfile];
 }
 - (EventFilter *)eventFilter { return _eventFilter; }
@@ -1829,6 +1827,30 @@ enum {
     }
 }
 
+static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtended)
+{
+    DWORD vk = 0;
+    BOOL extended = NO;
+    switch (keysym)
+    {
+        case XK_Control_L: vk = VK_LCONTROL; break;
+        case XK_Control_R: vk = VK_RCONTROL; extended = YES; break;
+        case XK_Alt_L:
+        case XK_Meta_L:    vk = VK_LMENU; break;
+        case XK_Alt_R:
+        case XK_Meta_R:    vk = VK_RMENU; extended = YES; break;
+        case XK_Shift_L:   vk = VK_LSHIFT; break;
+        case XK_Shift_R:   vk = VK_RSHIFT; break;
+        case XK_Super_L:   vk = VK_LWIN; extended = YES; break;
+        case XK_Super_R:   vk = VK_RWIN; extended = YES; break;
+        case XK_Caps_Lock: vk = VK_CAPITAL; break;
+        default: return NO;
+    }
+    if (outVK) *outVK = vk;
+    if (outExtended) *outExtended = extended;
+    return YES;
+}
+
 - (void)sendKeyCode:(unsigned int)key pressed:(BOOL)pressed
 {
     if (!freerdpContext || !isConnected)
@@ -1836,24 +1858,17 @@ enum {
 
     DWORD vk = 0;
     BOOL extended = NO;
-    switch (key)
+    if (!rdpModifierVKForKeysym((CARD32)key, &vk, &extended))
     {
-        case XK_Control_L: vk = VK_LCONTROL; break;
-        case XK_Control_R: vk = VK_RCONTROL; extended = YES; break;
-        case XK_Alt_L: vk = VK_LMENU; break;
-        case XK_Alt_R: vk = VK_RMENU; extended = YES; break;
-        case XK_Shift_L: vk = VK_LSHIFT; break;
-        case XK_Shift_R: vk = VK_RSHIFT; break;
-        case XK_Meta_L:
-        case XK_Super_L: vk = VK_LWIN; extended = YES; break;
-        case XK_Meta_R:
-        case XK_Super_R: vk = VK_RWIN; extended = YES; break;
-        case XK_Delete: vk = VK_DELETE; extended = YES; break;
-        case XK_Insert: vk = VK_INSERT; extended = YES; break;
-        case XK_Pause: vk = VK_PAUSE; break;
-        case XK_Escape: vk = VK_ESCAPE; break;
-        case XK_Print: vk = VK_SNAPSHOT; break;
-        default: vk = (DWORD)key; break;
+        switch (key)
+        {
+            case XK_Delete: vk = VK_DELETE; extended = YES; break;
+            case XK_Insert: vk = VK_INSERT; extended = YES; break;
+            case XK_Pause: vk = VK_PAUSE; break;
+            case XK_Escape: vk = VK_ESCAPE; break;
+            case XK_Print: vk = VK_SNAPSHOT; break;
+            default: vk = (DWORD)key; break;
+        }
     }
     DWORD vkLookup = extended ? (vk | KBDEXT) : vk;
     DWORD scancode = GetVirtualScanCodeFromVirtualKeyCode(vkLookup, 4);
@@ -2209,9 +2224,9 @@ enum {
     else if (NSEventModifierFlagControl == m)
         keysym = prof ? [prof controlKeyCode] : XK_Control_L;
     else if (NSEventModifierFlagOption == m)
-        keysym = prof ? [prof altKeyCode] : XK_Alt_L;
+        keysym = prof ? [prof altKeyCode] : XK_Meta_L;
     else if (NSEventModifierFlagCommand == m)
-        keysym = prof ? [prof commandKeyCode] : XK_Super_L;
+        keysym = prof ? [prof commandKeyCode] : XK_Alt_L;
     else if (NSEventModifierFlagCapsLock == m)
         keysym = XK_Caps_Lock;
     else
@@ -2222,23 +2237,7 @@ enum {
 
     DWORD vk = 0;
     BOOL extended = NO;
-    switch (keysym)
-    {
-        case XK_Control_L: vk = VK_LCONTROL; break;
-        case XK_Control_R: vk = VK_RCONTROL; extended = YES; break;
-        case XK_Alt_L: vk = VK_LMENU; break;
-        case XK_Alt_R: vk = VK_RMENU; extended = YES; break;
-        case XK_Shift_L: vk = VK_LSHIFT; break;
-        case XK_Shift_R: vk = VK_RSHIFT; break;
-        case XK_Meta_L:
-        case XK_Super_L: vk = VK_LWIN; extended = YES; break;
-        case XK_Meta_R:
-        case XK_Super_R: vk = VK_RWIN; extended = YES; break;
-        case XK_Caps_Lock: vk = VK_CAPITAL; break;
-        default: break;
-    }
-
-    if (vk != 0)
+    if (rdpModifierVKForKeysym(keysym, &vk, &extended) && vk != 0)
     {
         DWORD vkLookup = extended ? (vk | KBDEXT) : vk;
         DWORD scancode = GetVirtualScanCodeFromVirtualKeyCode(vkLookup, 4);
