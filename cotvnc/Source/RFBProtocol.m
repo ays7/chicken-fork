@@ -72,7 +72,9 @@
 - (ARDQualityMode)effectiveArdQualityMode
 {
     id<IServerData> server = [connection server];
-    if (server && [server remoteProtocol] == RemoteProtocolARD &&
+    if (server &&
+        ([server remoteProtocol] == RemoteProtocolARD ||
+         [server remoteProtocol] == RemoteProtocolVNC) &&
         [server respondsToSelector:@selector(ardQualityMode)]) {
         return (ARDQualityMode)[server ardQualityMode];
     }
@@ -115,6 +117,7 @@
         encList[count++] = rfbEncodingDesktopName;
         encList[count++] = rfbEncodingLastRect;
         encList[count++] = rfbEncodingDesktopSize;
+        encList[count++] = rfbEncodingExtendedClipboard;
         if (![connection viewOnly]) {
             encList[count++] = rfbEncodingPointerPos;
             encList[count++] = rfbEncodingRichCursor;
@@ -124,7 +127,7 @@
         memset(&msg, 0, sizeof(msg));
         msg.type = rfbSetEncodings;
         msg.nEncodings = htons(count);
-        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBProtocol setEncodings (ARD quality=%ld): sending %d encodings...",
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBProtocol setEncodings (quality=%ld): sending %d encodings...",
                       connection, [connection fileDescriptor], (long)ardQuality, count);
         [connection writeBufferedBytes:(unsigned char*)&msg length:sizeof(msg)];
         for (CARD16 i = 0; i < count; i++) {

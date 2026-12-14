@@ -8,7 +8,7 @@
 [![Architecture](https://img.shields.io/badge/architecture-Universal%20(Apple%20Silicon%20%2F%20Intel)-blue.svg)](#)
 [![License](https://img.shields.io/badge/license-GPL--2.0%2B-green.svg)](LICENSE.md)
 
-**Chicken Fork** is a modernized, high-performance, native VNC and RDP remote desktop client for macOS. Based on the classic *Chicken of the VNC* codebase, this fork updates the application to run natively and smoothly on modern macOS architectures (including Apple Silicon and Intel) and modern display configurations.
+**Chicken Fork** is a modernized, high-performance, native ARD (macOS), RDP, and VNC remote desktop client for macOS. Based on the classic *Chicken of the VNC* codebase, this fork updates the application to run natively and smoothly on modern macOS architectures (including Apple Silicon and Intel) and modern display configurations.
 
 ---
 
@@ -31,7 +31,9 @@ Chicken Fork has undergone significant modernization to enhance stability, displ
 
 ## 🌟 Key Features
 
-* **Lightweight & Native Cocoa UI**: Built specifically for macOS, using native Cocoa controls for quick start times and minimal memory footprint.
+* **Lightweight & Native Cocoa UI**: Built specifically for macOS, using native Cocoa controls with dedicated **ARD** (for Macs), **RDP** (for Windows & Linux), and **VNC** connection panels and contextual hover tooltips.
+* **Apple Remote Desktop (ARD) & Curtain Mode**: Native `RFB 003.889` Mac-to-Mac connections with DHX/AES authentication, Curtain Mode (blank and lock the remote Mac's physical display with an optional lock-screen message), pre-connect Fit/1:1 scaling, `ard://` URLs, and Bonjour ARD discovery.
+* **Per-Server Quality Presets (ARD & VNC)**: Quickly choose **Use Profile**, **High (32-bit)**, **Balanced**, or **Fast (16-bit)** per server directly beneath **Profile** in the Connection Window.
 * **Secure SSH Tunneling**: Easily establish secure connections to remote hosts through built-in SSH tunneling.
 * **Fullscreen Mode**: Supports native macOS fullscreen mode for immersive remote management.
 * **Full-Screen Session Bar HUD**: Optional collapsible, touch-friendly floating bar for switching active full-screen Spaces, launching saved connections, or exiting full screen.

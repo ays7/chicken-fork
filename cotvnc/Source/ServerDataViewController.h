@@ -35,6 +35,7 @@
 {
     IBOutlet __weak NSSegmentedControl *protocolControl;
     IBOutlet __weak NSTextField *protocolLabel;
+    IBOutlet __weak NSTextField *hostLabel;
     IBOutlet __weak NSTextField *displayLabel;
     IBOutlet __weak NSTextField *display;
     IBOutlet __weak NSTextField *displayDescription;

@@ -107,12 +107,12 @@
 
     <h2>Profile Configuration Tabs</h2>
 
-    <h3>1. Encodings Tab <span class="badge badge-vnc">VNC</span></h3>
-    <p>In VNC (RFB), screen updates are compressed using graphical encodings. The more efficient the encoding, the lower the network bandwidth required, at the cost of slight CPU overhead.</p>
+    <h3>1. Encodings Tab <span class="badge badge-both">VNC &amp; ARD</span></h3>
+    <p>In VNC and Apple Remote Desktop (ARD) sessions, screen updates are compressed using RFB graphical encodings. The more efficient the encoding, the lower the network bandwidth required, at the cost of slight CPU overhead.</p>
 
     <div class="callout callout-note">
-      <div class="callout-title">ℹ️ Note Regarding RDP Sessions</div>
-      <p>The Encodings tab applies specifically to VNC sessions. Microsoft RDP connections manage compression automatically using FreeRDP's hardware-assisted <strong>RemoteFX (RFX)</strong> and <strong>Enhanced GFX (EGFX)</strong> pipelines.</p>
+      <div class="callout-title">ℹ️ Per-Server Quality Presets &amp; RDP Sessions</div>
+      <p>For quick per-server tuning on <strong>ARD</strong> and <strong>VNC</strong> connections without editing shared profiles, use the <strong>Quality</strong> popup directly below <strong>Profile</strong> in the <a href="getting-started.html">Connection Window</a> (<strong>Use Profile</strong>, <strong>High (32-bit)</strong>, <strong>Balanced</strong>, or <strong>Fast (16-bit)</strong>). Microsoft RDP connections manage compression automatically using FreeRDP&rsquo;s hardware-assisted <strong>RemoteFX (RFX)</strong> and <strong>Enhanced GFX (EGFX)</strong> pipelines.</p>
     </div>
 
     <div class="table-wrapper">

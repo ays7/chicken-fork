@@ -122,7 +122,7 @@
       <div class="ui-card-header">
         <span>How do I connect to macOS Screen Sharing or Apple Remote Desktop?</span>
       </div>
-      <p class="ui-card-desc">Modern versions of macOS use Apple Remote Desktop (ARD) authentication. In Chicken Fork's connection window, simply enter your macOS username and password. Chicken Fork automatically uses Diffie-Hellman Key Exchange (DHX) and AES encryption to log in securely.</p>
+      <p class="ui-card-desc">Select <strong>ARD</strong> (Apple Remote Desktop) in the Protocol selector at the top of the Connection Window, then enter your Mac&rsquo;s hostname and macOS system username and password. Chicken Fork uses Apple&rsquo;s native <code>RFB 003.889</code> protocol with Diffie-Hellman Key Exchange (DHX) and AES encryption. You can also enable <strong>Hide remote display (Curtain)</strong> with an optional lock-screen message (requires Remote Management on the target Mac), choose initial <strong>Scaling</strong> (Fit to Window or 1:1), and pick a per-server <strong>Quality</strong> preset.</p>
     </div>
 
     <div class="ui-card">
@@ -138,7 +138,7 @@
       <div class="ui-card-header">
         <span>What is the difference between display number and port number in VNC?</span>
       </div>
-      <p class="ui-card-desc">The standard VNC port is <code>5900 + Display Number</code>. If you enter a number less than <strong>50</strong> in the "Display or port" field, Chicken Fork treats it as a display number (display <code>0</code> = port <code>5900</code>, display <code>1</code> = port <code>5901</code>). If you enter <strong>50 or higher</strong>, it is treated as a direct port number. (In RDP mode, port <code>3389</code> is used by default).</p>
+      <p class="ui-card-desc">The standard VNC port is <code>5900 + Display Number</code>. If you enter a number less than <strong>50</strong> in the &ldquo;Display or port&rdquo; field, Chicken Fork treats it as a display number (display <code>0</code> = port <code>5900</code>, display <code>1</code> = port <code>5901</code>). If you enter <strong>50 or higher</strong>, it is treated as a direct port number. In <strong>ARD</strong> (macOS) and <strong>RDP</strong> modes this field is hidden: ARD defaults to port <code>5900</code> and RDP defaults to port <code>3389</code> (append <code>:port</code> to the Host field to override).</p>
     </div>
 
     <h2>Input &amp; Clipboard FAQs</h2>

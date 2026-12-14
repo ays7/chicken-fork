@@ -147,6 +147,12 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 	
 	[splitView adjustSubviews];
 
+    [serverScanBtn setToolTip:NSLocalizedString(@"ConnTip_SidebarScan", nil)];
+    [serverAddBtn setToolTip:NSLocalizedString(@"ConnTip_SidebarAddServer", nil)];
+    [serverDeleteBtn setToolTip:NSLocalizedString(@"ConnTip_SidebarRemoveServer", nil)];
+    [[serverList tableColumnWithIdentifier:@"name"] setHeaderToolTip:NSLocalizedString(@"ConnTip_SidebarServersHeader", nil)];
+    [[serverList tableColumnWithIdentifier:@"shortcut"] setHeaderToolTip:NSLocalizedString(@"ConnTip_SidebarKeyHeader", nil)];
+
     connectionWaiter = nil;
     lockedSelection = -1;
     

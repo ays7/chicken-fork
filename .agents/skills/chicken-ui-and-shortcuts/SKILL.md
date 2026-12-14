@@ -23,8 +23,8 @@ Use this guide when modifying the Connections dialog, persisted server settings,
 
 ## 2. Connections Dialog XIB & Autosaved Window Sizing
 
-* **Fixed-frame + hardcoded Y layout**: `ServerDisplay.xib` uses `fixedFrame="YES"` and `-[ServerDataViewController layoutForProtocol:]` hardcodes absolute Y origins for both VNC and RDP controls.
-  * When adding rows above the bottom separator (`id="19"`), shift all controls above the separator up in **both** `ServerDisplay.xib` and `layoutForProtocol:`, update the `nextKeyView` Tab chain, and increase `ConnectionDialog.xib` `minSize` and box heights to match.
+* **Fixed-frame + dynamic horizontal layout**: `ServerDisplay.xib` uses `fixedFrame="YES"` and `-[ServerDataViewController layoutForProtocol:]` positions controls for **ARD, RDP, and VNC** (vertical Y origins hardcoded per protocol; left label column width and right-hand input widths computed dynamically from the visible localized labels so all 5 locales fit without clipping or dead space).
+  * When adding rows above the bottom separator (`id="19"`), shift all controls above the separator up in **both** `ServerDisplay.xib` and `layoutForProtocol:`, update the `nextKeyView` Tab chain, add localized tooltips in `applyStaticTooltips` / `applyProtocolTooltips:`, and increase `ConnectionDialog.xib` `minSize` and box heights if needed.
 * **Autosaved frame clipping**: `RFBConnectionManager` restores an autosaved window frame under `"login"`. Clamp the restored frame in `-[RFBConnectionManager wakeup]` to `>= [window minSize]` so existing users do not get clipped controls when the minimum dialog size grows.
 * **Inline rename preservation**: The left `Servers` table's server-name column supports inline editing (`setObjectValue:`). Never append metadata into the name column—add a separate non-editable `NSTableColumn` (`shouldEditTableColumn:` returning `NO`).
 * **Default host & SSH tunnel auto-fill**:

@@ -17,6 +17,8 @@
   --badge-text: #1a73e8;
   --badge-rdp-bg: #e0f2fe;
   --badge-rdp-text: #0284c7;
+  --badge-ard-bg: #f3e8ff;
+  --badge-ard-text: #7e22ce;
   --badge-vnc-bg: #fef3c7;
   --badge-vnc-text: #d97706;
   --callout-tip-bg: #f0fdf4;
@@ -51,6 +53,8 @@
     --badge-text: #70b5ff;
     --badge-rdp-bg: #0c2a42;
     --badge-rdp-text: #38bdf8;
+    --badge-ard-bg: #2e1065;
+    --badge-ard-text: #d8b4fe;
     --badge-vnc-bg: #3d280c;
     --badge-vnc-text: #fbbf24;
     --callout-tip-bg: #11281a;
@@ -489,6 +493,11 @@ strong {
 .badge-rdp {
   background-color: var(--badge-rdp-bg);
   color: var(--badge-rdp-text);
+}
+
+.badge-ard {
+  background-color: var(--badge-ard-bg);
+  color: var(--badge-ard-text);
 }
 
 .badge-vnc {

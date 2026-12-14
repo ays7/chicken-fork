@@ -62,9 +62,10 @@
 		
 		[shortcutRecorder setDelegate:self];
 		[useShortcut setTitle:NSLocalizedString(@"ConnectionShortcutLabel", nil)];
-		[useShortcut setToolTip:NSLocalizedString(@"ConnectionShortcutTooltip", nil)];
 		[shortcutConflictLabel setHidden:YES];
 		[shortcutConflictLabel setStringValue:@""];
+		[self applyStaticTooltips];
+		[self layoutForProtocol:RemoteProtocolVNC];
 		
 		NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
 		[nc addObserver:self
@@ -163,8 +164,97 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     return RemoteProtocolVNC;
 }
 
+- (void)applyStaticTooltips
+{
+    NSInteger segCount = [protocolControl segmentCount];
+    for (NSInteger i = 0; i < segCount; i++) {
+        NSInteger tag = [[protocolControl cell] tagForSegment:i];
+        if (tag == RemoteProtocolARD) {
+            [protocolControl setToolTip:NSLocalizedString(@"ConnTip_ProtocolARD", nil) forSegment:i];
+        } else if (tag == RemoteProtocolRDP) {
+            [protocolControl setToolTip:NSLocalizedString(@"ConnTip_ProtocolRDP", nil) forSegment:i];
+        } else if (tag == RemoteProtocolVNC) {
+            [protocolControl setToolTip:NSLocalizedString(@"ConnTip_ProtocolVNC", nil) forSegment:i];
+        }
+    }
+    [protocolLabel setToolTip:NSLocalizedString(@"ConnTip_ProtocolLabel", nil)];
+
+    NSString *displayTip = NSLocalizedString(@"ConnTip_Display", nil);
+    [display setToolTip:displayTip];
+    [displayLabel setToolTip:displayTip];
+
+    [rememberPwd setToolTip:NSLocalizedString(@"ConnTip_RememberPassword", nil)];
+
+    NSString *qualityTip = NSLocalizedString(@"ConnTip_Quality", nil);
+    [ardQualityPopup setToolTip:qualityTip];
+    [ardQualityLabel setToolTip:qualityTip];
+
+    [viewOnly setToolTip:NSLocalizedString(@"ConnTip_ViewOnly", nil)];
+    [shared setToolTip:NSLocalizedString(@"ConnTip_Shared", nil)];
+    [fullscreen setToolTip:NSLocalizedString(@"ConnTip_Fullscreen", nil)];
+    [useAllScreens setToolTip:NSLocalizedString(@"ConnTip_UseAllScreens", nil)];
+    [useRetina setToolTip:NSLocalizedString(@"ConnTip_UseRetina", nil)];
+
+    NSString *rdpScaleTip = NSLocalizedString(@"ConnTip_RDPScale", nil);
+    [rdpScalePopup setToolTip:rdpScaleTip];
+    [rdpScaleLabel setToolTip:rdpScaleTip];
+
+    [ardCurtain setToolTip:NSLocalizedString(@"ConnTip_ARDCurtain", nil)];
+
+    NSString *curtainMsgTip = NSLocalizedString(@"ConnTip_ARDCurtainMessage", nil);
+    [ardCurtainMessage setToolTip:curtainMsgTip];
+    [ardCurtainMessageLabel setToolTip:curtainMsgTip];
+
+    NSString *ardScaleTip = NSLocalizedString(@"ConnTip_ARDScale", nil);
+    [ardScalePopup setToolTip:ardScaleTip];
+    [ardScaleLabel setToolTip:ardScaleTip];
+
+    [useSshTunnel setToolTip:NSLocalizedString(@"ConnTip_UseSSHTunnel", nil)];
+
+    NSString *sshHostTip = NSLocalizedString(@"ConnTip_SSHHost", nil);
+    [sshHost setToolTip:sshHostTip];
+    [sshHostLabel setToolTip:sshHostTip];
+
+    [useShortcut setToolTip:NSLocalizedString(@"ConnTip_Shortcut", nil)];
+    [shortcutRecorder setToolTip:NSLocalizedString(@"ConnTip_ShortcutRecorder", nil)];
+    [save setToolTip:NSLocalizedString(@"ConnTip_SaveServer", nil)];
+    [connectBtn setToolTip:NSLocalizedString(@"ConnTip_Connect", nil)];
+}
+
+- (void)applyProtocolTooltips:(RemoteProtocol)proto
+{
+    NSString *hostTip = (proto == RemoteProtocolARD)
+        ? NSLocalizedString(@"ConnTip_HostARD", nil)
+        : (proto == RemoteProtocolRDP
+            ? NSLocalizedString(@"ConnTip_HostRDP", nil)
+            : NSLocalizedString(@"ConnTip_HostVNC", nil));
+    [hostName setToolTip:hostTip];
+    [hostLabel setToolTip:hostTip];
+
+    NSString *userTip = (proto == RemoteProtocolARD)
+        ? NSLocalizedString(@"ConnTip_UsernameARD", nil)
+        : NSLocalizedString(@"ConnTip_UsernameRDP", nil);
+    [username setToolTip:userTip];
+    [usernameLabel setToolTip:userTip];
+
+    NSString *pwdTip = (proto == RemoteProtocolARD)
+        ? NSLocalizedString(@"ConnTip_PasswordARD", nil)
+        : (proto == RemoteProtocolRDP
+            ? NSLocalizedString(@"ConnTip_PasswordRDP", nil)
+            : NSLocalizedString(@"ConnTip_PasswordVNC", nil));
+    [password setToolTip:pwdTip];
+    [passwordLabel setToolTip:pwdTip];
+
+    NSString *profileTip = (proto == RemoteProtocolRDP)
+        ? NSLocalizedString(@"ConnTip_ProfileRDP", nil)
+        : NSLocalizedString(@"ConnTip_ProfileRFB", nil);
+    [profilePopup setToolTip:profileTip];
+    [profileLabel setToolTip:profileTip];
+}
+
 - (void)layoutForProtocol:(RemoteProtocol)proto
 {
+    [self applyProtocolTooltips:proto];
     BOOL isVNC = (proto == RemoteProtocolVNC);
     BOOL isARD = (proto == RemoteProtocolARD);
     BOOL isRDP = (proto == RemoteProtocolRDP);
@@ -186,41 +276,84 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     [ardCurtainMessage setHidden:!isARD];
     [ardScaleLabel setHidden:!isARD];
     [ardScalePopup setHidden:!isARD];
-    [ardQualityLabel setHidden:!isARD];
-    [ardQualityPopup setHidden:!isARD];
+    BOOL showQuality = (isARD || isVNC);
+    [ardQualityLabel setHidden:!showQuality];
+    [ardQualityPopup setHidden:!showQuality];
+
+    NSTextField *leftLabels[] = {
+        protocolLabel, hostLabel, displayLabel, usernameLabel,
+        passwordLabel, profileLabel, ardQualityLabel, sshHostLabel
+    };
+    CGFloat maxLabelW = 0.0;
+    for (size_t i = 0; i < sizeof(leftLabels) / sizeof(leftLabels[0]); i++) {
+        NSTextField *lbl = leftLabels[i];
+        if (!lbl || [lbl isHidden]) {
+            continue;
+        }
+        NSFont *font = [lbl font] ?: [NSFont systemFontOfSize:[NSFont systemFontSize]];
+        NSString *title = [lbl stringValue] ?: @"";
+        CGFloat w = ceil([title sizeWithAttributes:@{ NSFontAttributeName: font }].width);
+        if (w > maxLabelW) {
+            maxLabelW = w;
+        }
+    }
+    CGFloat labelW = MIN(126.0, MAX(64.0, maxLabelW + 6.0));
+    CGFloat contentW = box ? [[box contentView] frame].size.width : 386.0;
+    CGFloat rightEdge = contentW - 6.0;
+    CGFloat ctrlX = 4.0 + labelW + 6.0;
+    CGFloat fieldW = rightEdge - ctrlX;
 
     NSRect f;
 #define SET_POS(v, yVal) do { if (v) { f = [v frame]; f.origin.y = (yVal); [v setFrame:f]; } } while(0)
-    SET_POS(username, 399);
+#define SET_RECT_XWY(v, xVal, wVal, yVal) do { if (v) { f = [v frame]; f.origin.x = (xVal); f.size.width = (wVal); f.origin.y = (yVal); [v setFrame:f]; } } while(0)
+#define SET_POS_XY(v, xVal, yVal) do { if (v) { f = [v frame]; f.origin.x = (xVal); f.origin.y = (yVal); [v setFrame:f]; } } while(0)
+
+    for (size_t i = 0; i < sizeof(leftLabels) / sizeof(leftLabels[0]); i++) {
+        NSTextField *lbl = leftLabels[i];
+        if (lbl) {
+            f = [lbl frame];
+            f.origin.x = 4.0;
+            f.size.width = labelW;
+            [lbl setFrame:f];
+        }
+    }
+
+    SET_POS_XY(protocolControl, ctrlX, 463);
+    SET_RECT_XWY(hostName, ctrlX, fieldW, 433);
+    SET_RECT_XWY(username, ctrlX, fieldW, 399);
     SET_POS(usernameLabel, 401);
-    SET_POS(display, 399);
+    SET_POS_XY(display, ctrlX, 399);
     SET_POS(displayLabel, 395);
-    SET_POS(displayDescription, 402);
-    SET_POS(password, 369);
+    SET_RECT_XWY(displayDescription, ctrlX + 66.0, MAX(80.0, rightEdge - (ctrlX + 66.0) + 2.0), 402);
+    SET_RECT_XWY(password, ctrlX, fieldW, 369);
     SET_POS(passwordLabel, 372);
-    SET_POS(rememberPwd, 345);
-    SET_POS(profilePopup, 315);
+    SET_RECT_XWY(rememberPwd, ctrlX - 2.0, fieldW + 4.0, 345);
+    SET_RECT_XWY(profilePopup, ctrlX - 3.0, fieldW + 6.0, 315);
     SET_POS(profileLabel, 322);
-    SET_POS(viewOnly, 283);
-    SET_POS(shared, 262);
-    SET_POS(fullscreen, isVNC ? 240 : 262);
-    SET_POS(useAllScreens, 240);
-    SET_POS(useRetina, 218);
-    SET_POS(rdpScaleLabel, 196);
-    SET_POS(rdpScalePopup, 191);
-    SET_POS(ardCurtain, 240);
-    SET_POS(ardCurtainMessageLabel, 215);
-    SET_POS(ardCurtainMessage, 213);
-    SET_POS(ardScaleLabel, 187);
-    SET_POS(ardScalePopup, 182);
-    SET_POS(ardQualityLabel, 158);
-    SET_POS(ardQualityPopup, 153);
-    SET_POS(useSshTunnel, 128);
-    SET_POS(sshHost, 100);
+    SET_POS(ardQualityLabel, 290);
+    SET_RECT_XWY(ardQualityPopup, ctrlX - 3.0, fieldW + 6.0, 285);
+    SET_RECT_XWY(viewOnly, ctrlX - 2.0, fieldW + 4.0, showQuality ? 257 : 283);
+    SET_RECT_XWY(shared, ctrlX - 2.0, fieldW + 4.0, 236);
+    SET_RECT_XWY(fullscreen, ctrlX - 2.0, fieldW + 4.0, isVNC ? 214 : (isARD ? 236 : 262));
+    SET_RECT_XWY(useAllScreens, ctrlX + 16.0, fieldW - 14.0, 240);
+    SET_RECT_XWY(useRetina, ctrlX - 2.0, fieldW + 4.0, 218);
+    SET_POS_XY(rdpScaleLabel, ctrlX + 14.0, 196);
+    SET_POS_XY(rdpScalePopup, ctrlX + 94.0, 191);
+    SET_RECT_XWY(ardCurtain, ctrlX - 2.0, fieldW + 4.0, 214);
+    SET_POS_XY(ardCurtainMessageLabel, ctrlX + 14.0, 189);
+    SET_RECT_XWY(ardCurtainMessage, ctrlX + 94.0, MAX(120.0, rightEdge - (ctrlX + 94.0)), 187);
+    SET_POS_XY(ardScaleLabel, ctrlX - 2.0, 161);
+    SET_RECT_XWY(ardScalePopup, ctrlX + 94.0, MAX(120.0, rightEdge - (ctrlX + 94.0)), 156);
+    SET_RECT_XWY(useSshTunnel, ctrlX - 2.0, fieldW + 4.0, 128);
+    SET_RECT_XWY(sshHost, ctrlX, fieldW, 100);
     SET_POS(sshHostLabel, 105);
-    SET_POS(useShortcut, 72);
-    SET_POS(shortcutRecorder, 70);
-    SET_POS(shortcutConflictLabel, 52);
+    CGFloat recorderW = 126.0;
+    CGFloat recorderX = rightEdge - recorderW;
+    SET_RECT_XWY(useShortcut, ctrlX - 2.0, MAX(80.0, recorderX - 4.0 - (ctrlX - 2.0)), 72);
+    SET_RECT_XWY(shortcutRecorder, recorderX, recorderW, 70);
+    SET_RECT_XWY(shortcutConflictLabel, ctrlX, fieldW, 52);
+#undef SET_POS_XY
+#undef SET_RECT_XWY
 #undef SET_POS
 
     [hostName setNextKeyView: isVNC ? display : username];
@@ -228,7 +361,8 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     [username setNextKeyView: password];
     [password setNextKeyView: rememberPwd];
     [rememberPwd setNextKeyView: profilePopup];
-    [profilePopup setNextKeyView: viewOnly];
+    [profilePopup setNextKeyView: showQuality ? (NSView *)ardQualityPopup : (NSView *)viewOnly];
+    [ardQualityPopup setNextKeyView: viewOnly];
     [viewOnly setNextKeyView: isVNC ? shared : fullscreen];
     [shared setNextKeyView: fullscreen];
     if (isRDP) {
@@ -256,8 +390,7 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
         } else {
             [fullscreen setNextKeyView: ardScalePopup];
         }
-        [ardScalePopup setNextKeyView: ardQualityPopup];
-        [ardQualityPopup setNextKeyView: useSshTunnel];
+        [ardScalePopup setNextKeyView: useSshTunnel];
     } else {
         [fullscreen setNextKeyView: useSshTunnel];
     }
@@ -394,8 +527,9 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
         [ardCurtainMessage setEnabled:ardMsgEnabled];
         [ardScaleLabel setEnabled:(proto == RemoteProtocolARD)];
         [ardScalePopup setEnabled:(proto == RemoteProtocolARD)];
-        [ardQualityLabel setEnabled:(proto == RemoteProtocolARD)];
-        [ardQualityPopup setEnabled:(proto == RemoteProtocolARD)];
+        BOOL supportsQuality = (proto == RemoteProtocolARD || proto == RemoteProtocolVNC);
+        [ardQualityLabel setEnabled:supportsQuality];
+        [ardQualityPopup setEnabled:supportsQuality];
 
         BOOL canConfigureShortcut = removedSaveCheckbox || ([save state] == NSControlStateValueOn);
         BOOL scEnabled = [mServer shortcutEnabled];
