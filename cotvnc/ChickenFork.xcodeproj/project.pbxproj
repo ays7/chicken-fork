@@ -133,7 +133,7 @@
 		8A58285A2FAA24D700A4E226 /* ProfileManager.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 8A58285B2FAA24D700A4E226 /* ProfileManager.xcstrings */; };
 		8A58285C2FAA24D700A4E226 /* RFBConnection.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 8A58285D2FAA24D700A4E226 /* RFBConnection.xcstrings */; };
 		8A58285E2FAA24D700A4E226 /* ServerDisplay.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 8A58285F2FAA24D700A4E226 /* ServerDisplay.xcstrings */; };
-		8A84A0992D5BC6CF00277CAC /* libturbojpeg.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 8A84A0982D5BC6CF00277CAC /* libturbojpeg.a */; };
+		8A84A0992D5BC6CF00277CAC /* libjpeg.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 8A84A0982D5BC6CF00277CAC /* libjpeg.a */; };
 		8A84A09B2D5BC78E00277CAC /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 8A84A09A2D5BC78E00277CAC /* libz.tbd */; };
 		8AF000022FAA000100000001 /* libfreerdp3.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 8AF000012FAA000100000001 /* libfreerdp3.a */; };
 		8AF000042FAA000100000001 /* libfreerdp-client3.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 8AF000032FAA000100000001 /* libfreerdp-client3.a */; };
@@ -280,7 +280,7 @@
 		8A58285B2FAA24D700A4E226 /* ProfileManager.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; name = ProfileManager.xcstrings; path = Resources/ProfileManager.xcstrings; sourceTree = "<group>"; };
 		8A58285D2FAA24D700A4E226 /* RFBConnection.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; name = RFBConnection.xcstrings; path = Resources/RFBConnection.xcstrings; sourceTree = "<group>"; };
 		8A58285F2FAA24D700A4E226 /* ServerDisplay.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; name = ServerDisplay.xcstrings; path = Resources/ServerDisplay.xcstrings; sourceTree = "<group>"; };
-		8A84A0982D5BC6CF00277CAC /* libturbojpeg.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libturbojpeg.a; path = "libjpeg-turbo/lib/libturbojpeg.a"; sourceTree = "<group>"; };
+		8A84A0982D5BC6CF00277CAC /* libjpeg.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libjpeg.a; path = "libjpeg-turbo/lib/libjpeg.a"; sourceTree = "<group>"; };
 		8A84A09A2D5BC78E00277CAC /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
 		8AC541EB2413D92700B6450B /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Resources/Base.lproj/AuthPrompt.xib; sourceTree = "<group>"; };
 		8AC541EC2413D92700B6450B /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Resources/Base.lproj/ConnectionDialog.xib; sourceTree = "<group>"; };
@@ -479,7 +479,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8A84A09B2D5BC78E00277CAC /* libz.tbd in Frameworks */,
-				8A84A0992D5BC6CF00277CAC /* libturbojpeg.a in Frameworks */,
+				8A84A0992D5BC6CF00277CAC /* libjpeg.a in Frameworks */,
 				8AF000022FAA000100000001 /* libfreerdp3.a in Frameworks */,
 				8AF000042FAA000100000001 /* libfreerdp-client3.a in Frameworks */,
 				8AF000062FAA000100000001 /* libwinpr3.a in Frameworks */,
@@ -580,7 +580,7 @@
 			isa = PBXGroup;
 			children = (
 				8A84A09A2D5BC78E00277CAC /* libz.tbd */,
-				8A84A0982D5BC6CF00277CAC /* libturbojpeg.a */,
+				8A84A0982D5BC6CF00277CAC /* libjpeg.a */,
 				8AF000012FAA000100000001 /* libfreerdp3.a */,
 				8AF000032FAA000100000001 /* libfreerdp-client3.a */,
 				8AF000052FAA000100000001 /* libwinpr3.a */,
