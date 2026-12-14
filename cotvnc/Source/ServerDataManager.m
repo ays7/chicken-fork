@@ -65,6 +65,7 @@ static ServerDataManager* gInstance = nil;
 		mDiscoveredKeyToServer   = [[NSMutableDictionary alloc] init];
 		mExcludedVncEndpoints    = [[NSMutableSet alloc] init];
 		mExcludedVncNames        = [[NSMutableSet alloc] init];
+		mExcludedRdpNames        = [[NSMutableSet alloc] init];
 		mResolvingBonjourServices = [[NSMutableSet alloc] init];
 		mArdBonjourNames         = [[NSMutableSet alloc] init];
 		
@@ -930,6 +931,35 @@ static ServerDataManager* gInstance = nil;
     [[NSNotificationCenter defaultCenter] postNotificationName:ServerListChangeMsg object:self];
 }
 
+- (void)_addNormalizedHostAndShortName:(NSString *)raw toSet:(NSMutableSet<NSString *> *)set
+{
+    NSString *norm = [self _normalizedHostKey:raw];
+    if (norm.length == 0 || [norm isEqualToString:@"localhost"] || [norm isEqualToString:@"127.0.0.1"] || [norm isEqualToString:@"::1"]) {
+        return;
+    }
+    [set addObject:norm];
+    // If this looks like a DNS FQDN (not a numeric IPv4/IPv6), also record its short hostname.
+    struct in_addr v4;
+    if (inet_pton(AF_INET, [norm UTF8String], &v4) != 1 && [norm rangeOfString:@":"].location == NSNotFound) {
+        NSRange dot = [norm rangeOfString:@"."];
+        if (dot.location != NSNotFound && dot.location > 0) {
+            [set addObject:[norm substringToIndex:dot.location]];
+        }
+    }
+}
+
+- (void)_pruneExcludedBonjourServers
+{
+    NSArray<NSString *> *keys = [mRendezvousNameToServer allKeys];
+    for (NSString *serviceName in keys) {
+        ServerFromRendezvous *srv = [mRendezvousNameToServer objectForKey:serviceName];
+        NSNetService *svc = [srv netService];
+        if (svc && [self _shouldExcludeBonjourService:svc]) {
+            [self _removeBonjourServiceNamed:serviceName];
+        }
+    }
+}
+
 - (void)_prepareExcludedVncServers
 {
     [mExcludedVncEndpoints removeAllObjects];
@@ -939,21 +969,33 @@ static ServerDataManager* gInstance = nil;
     for (id<IServerData> saved in [[mGroups objectForKey:@"Standard"] allValues]) {
         if ([saved remoteProtocol] == RemoteProtocolVNC || [saved remoteProtocol] == RemoteProtocolARD) {
             [vncSaved addObject:saved];
-            NSString *normName = [self _normalizedHostKey:[saved name]];
-            if (normName.length > 0) [mExcludedVncNames addObject:normName];
-            NSString *normHost = [self _normalizedHostKey:[saved host]];
-            if (normHost.length > 0) [mExcludedVncNames addObject:normHost];
+            [self _addNormalizedHostAndShortName:[saved name] toSet:mExcludedVncNames];
+            [self _addNormalizedHostAndShortName:[saved host] toSet:mExcludedVncNames];
+            [self _addNormalizedHostAndShortName:[saved sshHost] toSet:mExcludedVncNames];
         }
     }
 
     for (id<IServerData> saved in vncSaved) {
-        NSString *h = [saved host];
-        if (h.length == 0) continue;
         int port = ([saved port] > 0) ? [saved port] : 5900;
-        [[NetworkDiscoveryManager shared] resolveIPv4AddressesFor:@[h] completion:^(NSArray<NSString *> *ips) {
+        NSMutableArray<NSString *> *hostsToResolve = [NSMutableArray array];
+        NSString *h = [saved host];
+        NSString *normH = [self _normalizedHostKey:h];
+        if (h.length > 0 && ![normH isEqualToString:@"localhost"] && ![normH isEqualToString:@"127.0.0.1"]) {
+            [hostsToResolve addObject:h];
+        }
+        NSString *sh = [saved sshHost];
+        if (sh.length > 0) {
+            [hostsToResolve addObject:sh];
+        }
+        if (hostsToResolve.count == 0) continue;
+        [[NetworkDiscoveryManager shared] resolveIPv4AddressesFor:hostsToResolve completion:^(NSArray<NSString *> *ips) {
             for (NSString *ip in ips) {
                 [self->mExcludedVncEndpoints addObject:[NSString stringWithFormat:@"%@:%d", ip, port]];
+                if (port != 5900) {
+                    [self->mExcludedVncEndpoints addObject:[NSString stringWithFormat:@"%@:5900", ip]];
+                }
             }
+            [self _pruneExcludedBonjourServers];
         }];
     }
 }
@@ -986,12 +1028,21 @@ static ServerDataManager* gInstance = nil;
     [discoveredDict removeAllObjects];
     [mDiscoveredKeyToServer removeAllObjects];
 
+    [mExcludedRdpNames removeAllObjects];
     NSMutableArray *excludedRdpHosts = [NSMutableArray array];
     for (id<IServerData> saved in [[mGroups objectForKey:@"Standard"] allValues]) {
-        if ([saved remoteProtocol] == RemoteProtocolRDP && ([saved port] == 3389 || [saved port] <= 0)) {
+        if ([saved remoteProtocol] == RemoteProtocolRDP) {
             NSString *h = [saved host];
-            if (h.length > 0) {
+            NSString *normH = [self _normalizedHostKey:h];
+            BOOL isLocal = ([normH isEqualToString:@"localhost"] || [normH isEqualToString:@"127.0.0.1"] || [normH isEqualToString:@"::1"]);
+            if (h.length > 0 && !isLocal && ([saved port] == 3389 || [saved port] <= 0)) {
                 [excludedRdpHosts addObject:h];
+                [self _addNormalizedHostAndShortName:h toSet:mExcludedRdpNames];
+            }
+            NSString *sh = [saved sshHost];
+            if (sh.length > 0) {
+                [excludedRdpHosts addObject:sh];
+                [self _addNormalizedHostAndShortName:sh toSet:mExcludedRdpNames];
             }
         }
     }
@@ -1050,6 +1101,24 @@ static ServerDataManager* gInstance = nil;
     }
 
     NSString *oldName = [server name];
+
+    // If the resolved hostname matches a saved RDP server (direct or SSH-tunneled), remove the duplicate.
+    NSString *normResolved = [self _normalizedHostKey:resolvedName];
+    NSString *shortResolved = normResolved;
+    NSRange dot = [normResolved rangeOfString:@"."];
+    if (dot.location != NSNotFound && dot.location > 0) {
+        shortResolved = [normResolved substringToIndex:dot.location];
+    }
+    if ((normResolved.length > 0 && [mExcludedRdpNames containsObject:normResolved]) ||
+        (shortResolved.length > 0 && [mExcludedRdpNames containsObject:shortResolved])) {
+        NSMutableDictionary *discoveredDict = [mGroups objectForKey:@"Discovered"];
+        [mDiscoveredKeyToServer removeObjectForKey:key];
+        [mServers removeObjectForKey:oldName];
+        [discoveredDict removeObjectForKey:oldName];
+        [[NSNotificationCenter defaultCenter] postNotificationName:ServerListChangeMsg object:self];
+        return;
+    }
+
     NSString *desiredPrefix = [NSString stringWithFormat:@"%@ (RDP)", resolvedName];
     if ([oldName isEqualToString:desiredPrefix]) {
         return;

@@ -83,6 +83,11 @@
     return hasSavedProtocol_;
 }
 
+- (NSNetService *)netService
+{
+    return service_;
+}
+
 - (void)updateDisplayName:(NSString *)displayName
 {
     if (displayName && ![_name isEqualToString:displayName]) {

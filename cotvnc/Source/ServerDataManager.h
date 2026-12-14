@@ -48,6 +48,7 @@
 	NSMutableDictionary* mDiscoveredKeyToServer;
 	NSMutableSet* mExcludedVncEndpoints;
 	NSMutableSet* mExcludedVncNames;
+	NSMutableSet* mExcludedRdpNames;
 	NSMutableSet* mResolvingBonjourServices;
 	NSMutableSet* mArdBonjourNames;
 	
