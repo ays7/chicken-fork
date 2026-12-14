@@ -58,6 +58,11 @@
         _shortcutCharacters = nil;
         _shortcutModifiers = 0;
 
+        _ardCurtainEnabled = NO;
+        _ardCurtainMessage = nil;
+        _ardScaleMode = 0;
+        _ardQualityMode = ARDQualityModeProfile;
+
         _viewOnly = NO;
         _profile = [[ProfileDataManager sharedInstance] defaultProfile];
 
@@ -106,8 +111,11 @@
         _remoteProtocol = protocol;
         if (protocol == RemoteProtocolRDP && _port == PORT_BASE) {
             _port = 3389;
-        } else if (protocol == RemoteProtocolVNC && _port == 3389) {
+        } else if ((protocol == RemoteProtocolVNC || protocol == RemoteProtocolARD) && _port == 3389) {
             _port = PORT_BASE;
+        }
+        if (protocol == RemoteProtocolARD) {
+            _shared = YES;
         }
     }
 }
@@ -283,6 +291,8 @@
                 [self setHost: strippedHost];
                 if (_remoteProtocol == RemoteProtocolRDP) {
                     _port = 3389;
+                } else if (_remoteProtocol == RemoteProtocolARD && _port == 3389) {
+                    _port = PORT_BASE;
                 }
                 return NO;
             }
@@ -480,6 +490,54 @@
     return [ke userString].string ?: @"";
 }
 
+- (BOOL)ardCurtainEnabled
+{
+    return _ardCurtainEnabled;
+}
+
+- (void)setArdCurtainEnabled:(BOOL)enabled
+{
+    _ardCurtainEnabled = enabled;
+}
+
+- (NSString *)ardCurtainMessage
+{
+    return _ardCurtainMessage;
+}
+
+- (void)setArdCurtainMessage:(NSString *)message
+{
+    if (message && [message length] > 0) {
+        _ardCurtainMessage = [message copy];
+    } else {
+        _ardCurtainMessage = nil;
+    }
+}
+
+- (int)ardScaleMode
+{
+    return _ardScaleMode;
+}
+
+- (void)setArdScaleMode:(int)scaleMode
+{
+    _ardScaleMode = (scaleMode == 1) ? 1 : 0;
+}
+
+- (int)ardQualityMode
+{
+    return _ardQualityMode;
+}
+
+- (void)setArdQualityMode:(int)qualityMode
+{
+    if (qualityMode < ARDQualityModeProfile || qualityMode > ARDQualityModeFast) {
+        _ardQualityMode = ARDQualityModeProfile;
+    } else {
+        _ardQualityMode = qualityMode;
+    }
+}
+
 - (void)copyServer: (id<IServerData>)server
 {
     [self setHost:[server host]];
@@ -529,6 +587,26 @@
         [self setShortcutModifiers:[server shortcutModifiers]];
     } else {
         _shortcutModifiers = 0;
+    }
+    if ([server respondsToSelector:@selector(ardCurtainEnabled)]) {
+        _ardCurtainEnabled = [server ardCurtainEnabled];
+    } else {
+        _ardCurtainEnabled = NO;
+    }
+    if ([server respondsToSelector:@selector(ardCurtainMessage)]) {
+        [self setArdCurtainMessage:[server ardCurtainMessage]];
+    } else {
+        _ardCurtainMessage = nil;
+    }
+    if ([server respondsToSelector:@selector(ardScaleMode)]) {
+        [self setArdScaleMode:[server ardScaleMode]];
+    } else {
+        _ardScaleMode = 0;
+    }
+    if ([server respondsToSelector:@selector(ardQualityMode)]) {
+        [self setArdQualityMode:[server ardQualityMode]];
+    } else {
+        _ardQualityMode = ARDQualityModeProfile;
     }
 }
 

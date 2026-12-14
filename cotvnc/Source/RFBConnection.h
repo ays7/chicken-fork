@@ -107,6 +107,10 @@
     BOOL            serverSupportsExtendedClipboard;
     uint32_t        serverClipboardFlags;
     BOOL            isAppleServer;
+    BOOL            _negotiatedApple889;
+    BOOL            _serverSupportsCurtain;
+    BOOL            _curtainActive;
+    BOOL            _inputGatedForCurtainDecision;
     ClipboardSnapshot *localClipboardSnapshot;
     NSInteger       lastSyncedPasteboardChangeCount;
     BOOL            hasSyncedPasteboard;
@@ -183,6 +187,12 @@
 
 - (BOOL)isAppleServer;
 - (void)setIsAppleServer:(BOOL)flag;
+- (BOOL)negotiatedApple889;
+- (BOOL)serverSupportsCurtain;
+- (BOOL)isCurtainActive;
+- (void)setCurtainActive:(BOOL)active message:(NSString *)note;
+- (BOOL)inputGatedForCurtainDecision;
+- (void)setInputGatedForCurtainDecision:(BOOL)gated;
 - (BOOL)serverSupportsExtendedClipboard;
 - (void)setServerSupportsExtendedClipboard:(BOOL)flag;
 - (uint32_t)serverClipboardFlags;

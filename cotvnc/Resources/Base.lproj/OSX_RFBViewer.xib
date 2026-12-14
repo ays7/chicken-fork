@@ -136,6 +136,19 @@
                                     <action selector="setScaleActualSize:" target="-1" id="scale-act-1to1"/>
                                 </connections>
                             </menuItem>
+                            <menuItem isSeparatorItem="YES" id="ard-curt-sep-1"/>
+                            <menuItem title="Hide Remote Display (Curtain)" id="ard-curt-menu-1">
+                                <modifierMask key="keyEquivalentModifierMask"/>
+                                <connections>
+                                    <action selector="toggleArdCurtain:" target="-1" id="ard-curt-act-1"/>
+                                </connections>
+                            </menuItem>
+                            <menuItem title="Set Curtain Message…" id="ard-curt-msg-menu-1">
+                                <modifierMask key="keyEquivalentModifierMask"/>
+                                <connections>
+                                    <action selector="openArdCurtainMessagePanel:" target="-1" id="ard-curt-msg-act-1"/>
+                                </connections>
+                            </menuItem>
                             <menuItem isSeparatorItem="YES" id="1019">
                                 <modifierMask key="keyEquivalentModifierMask" command="YES"/>
                             </menuItem>

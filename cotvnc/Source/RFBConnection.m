@@ -220,6 +220,8 @@
 }
 
 - (int) protocolMinorVersion {
+    if (_negotiatedApple889)
+        return rfbProtocolAppleMinorVersion;
     if (serverMajorVersion > rfbProtocolMajorVersion)
         return rfbProtocolMinorVersion;
     else
@@ -244,9 +246,16 @@
         return;
     }
 	
-    // ARD sends 889 version#, force 3.8 to match modern macOS Screen Sharing & RoyalVNCKit
-	if (serverMinorVersion == 889) {
-		serverMinorVersion = 8;
+    // ARD/macOS Screen Sharing sends 889. Echo 3.889 when connecting in ARD mode
+    // to opt into Apple extensions (Extended ServerInit capability bitmap & Curtain Mode);
+    // downgrade to 3.8 in plain VNC mode.
+	if (serverMajorVersion == 3 && serverMinorVersion == rfbProtocolAppleMinorVersion) {
+        [self setIsAppleServer:YES];
+        if ([server_ remoteProtocol] == RemoteProtocolARD) {
+            _negotiatedApple889 = YES;
+        } else {
+            serverMinorVersion = 8;
+        }
 	}
 	
 	// Detect SetDesktopSize support (RFB 3.8+)
@@ -326,6 +335,37 @@
     [rfbView setDelegate:self];
     [session setupWindow];
     [session setDisplayName: [info name]];
+
+    _serverSupportsCurtain = [info hasAppleExtendedInit] && [info supportsAppleMessageType:rfbAppleSetCurtain];
+    _curtainActive = NO;
+    _inputGatedForCurtainDecision = NO;
+
+    BOOL curtainDesired = NO;
+    NSString *curtainNote = nil;
+    if ([session respondsToSelector:@selector(sessionCurtainDesired)]) {
+        curtainDesired = [session sessionCurtainDesired];
+        curtainNote = [session sessionCurtainMessage];
+    } else if ([server_ respondsToSelector:@selector(ardCurtainEnabled)]) {
+        curtainDesired = [server_ ardCurtainEnabled];
+        if ([server_ respondsToSelector:@selector(ardCurtainMessage)]) {
+            curtainNote = [server_ ardCurtainMessage];
+        }
+    }
+
+    if (curtainDesired && ![self viewOnly]) {
+        if (_serverSupportsCurtain) {
+            [self setCurtainActive:YES message:curtainNote];
+        } else {
+            _inputGatedForCurtainDecision = YES;
+            if ([session respondsToSelector:@selector(presentCurtainUnavailablePrompt)]) {
+                [session presentCurtainUnavailablePrompt];
+            }
+        }
+    }
+    if ([session respondsToSelector:@selector(ardCapabilitiesDidUpdate)]) {
+        [session ardCapabilitiesDidUpdate];
+    }
+
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBConnection start: Requesting initial non-incremental update...", self, [self fileDescriptor]);
     NSSize fbSize = [frameBuffer size];
     [self requestUpdate:NSMakeRect(0, 0, fbSize.width, fbSize.height) incremental:NO];
@@ -593,6 +633,9 @@
 
 - (void)mouseAt:(NSPoint)thePoint buttons:(unsigned int)mask
 {
+    if (_inputGatedForCurtainDecision)
+        return;
+
     rfbPointerEventMsg  msg;
 
     msg.type = rfbPointerEvent;
@@ -620,6 +663,9 @@
 
 - (void)mouseClickedAt:(NSPoint)thePoint buttons:(unsigned int)mask
 {
+    if (_inputGatedForCurtainDecision)
+        return;
+
     // @@ Send clipboard before sending middle mouse down
     if (mask & rfbButton2Mask)
     {
@@ -640,6 +686,9 @@
 
 - (void)sendModifier:(unsigned int)m pressed: (BOOL)pressed
 {
+    if (_inputGatedForCurtainDecision)
+        return;
+
 	/*NSString *modifierStr =nil;
 	switch (m)
 	{
@@ -687,6 +736,9 @@
 /* --------------------------------------------------------------------------------- */
 - (void)sendKey:(unichar)c pressed:(BOOL)pressed
 {
+    if (_inputGatedForCurtainDecision)
+        return;
+
     rfbKeyEventMsg msg;
     unsigned int keysym = 0;
 
@@ -761,6 +813,9 @@
 /* Send a raw (RFB) key code. Used for simulated key sequences. */
 - (void)sendKeyCode: (CARD32)key pressed: (BOOL)pressed
 {
+    if (_inputGatedForCurtainDecision)
+        return;
+
     rfbKeyEventMsg msg;
 	
     msg.type = rfbKeyEvent;
@@ -820,7 +875,7 @@
 
 - (BOOL)pasteFromPasteboard:(NSPasteboard*)pb
 {
-    if ([server_ viewOnly])
+    if ([server_ viewOnly] || _inputGatedForCurtainDecision)
         return NO;
 
     if (serverSupportsExtendedClipboard)
@@ -921,6 +976,83 @@ static NSData *compressZlib(NSData *uncompressedData) {
     isAppleServer = flag;
     if (isAppleServer) {
         _serverSupportsSetDesktopSize = NO;
+    }
+}
+
+- (BOOL)negotiatedApple889
+{
+    return _negotiatedApple889;
+}
+
+- (BOOL)serverSupportsCurtain
+{
+    return _serverSupportsCurtain;
+}
+
+- (BOOL)isCurtainActive
+{
+    return _curtainActive;
+}
+
+- (BOOL)inputGatedForCurtainDecision
+{
+    return _inputGatedForCurtainDecision;
+}
+
+- (void)setInputGatedForCurtainDecision:(BOOL)gated
+{
+    _inputGatedForCurtainDecision = gated;
+}
+
+static NSData *ardTruncatedUtf8CurtainNote(NSString *note)
+{
+    if (!note || [note length] == 0) {
+        return [NSData data];
+    }
+    NSData *utf8 = [note dataUsingEncoding:NSUTF8StringEncoding];
+    if (!utf8 || [utf8 length] <= rfbAppleMaxCurtainNoteBytes) {
+        return utf8 ?: [NSData data];
+    }
+    const uint8_t *bytes = (const uint8_t *)[utf8 bytes];
+    NSUInteger len = rfbAppleMaxCurtainNoteBytes;
+    // Do not split a multi-byte UTF-8 sequence (continuation bytes have top bits 10xxxxxx)
+    while (len > 0 && (bytes[len] & 0xC0) == 0x80) {
+        len--;
+    }
+    return [NSData dataWithBytes:bytes length:len];
+}
+
+- (void)setCurtainActive:(BOOL)active message:(NSString *)note
+{
+    if (!_negotiatedApple889 || !_serverSupportsCurtain || [self viewOnly] || !socketHandler) {
+        return;
+    }
+
+    NSData *noteData = active ? ardTruncatedUtf8CurtainNote(note) : [NSData data];
+    uint16_t noteLen = (uint16_t)[noteData length];
+    NSMutableData *packet = [NSMutableData dataWithCapacity:6 + noteLen];
+
+    uint8_t header[6];
+    header[0] = rfbAppleSetCurtain; // 0x0c (Message 12: HandleChangeSessionVisibilityMessage)
+    header[1] = 0x00;
+    uint16_t visBE = htons(active ? 0 : 1); // 0 = curtain up (hide physical display), 1 = curtain down (show display)
+    uint16_t lenBE = htons(noteLen);
+    memcpy(header + 2, &visBE, 2);
+    memcpy(header + 4, &lenBE, 2);
+
+    [packet appendBytes:header length:sizeof(header)];
+    if (noteLen > 0) {
+        [packet appendData:noteData];
+    }
+
+    DiagnosticLog(DiagnosticLogLevelBasic,
+                  @"[Conn %p fd=%d] Sending ARD Curtain message (0x0c): active=%@, noteBytes=%u",
+                  self, [self fileDescriptor], active ? @"YES" : @"NO", (unsigned)noteLen);
+
+    [self writeBytes:(unsigned char *)[packet bytes] length:(unsigned int)[packet length]];
+    _curtainActive = active;
+    if ([session respondsToSelector:@selector(ardCurtainStateDidChange)]) {
+        [session ardCurtainStateDidChange];
     }
 }
 
@@ -1103,7 +1235,7 @@ static NSData *compressZlib(NSData *uncompressedData) {
 
 - (void)sendPasteboardToServer:(NSPasteboard *)pb force:(BOOL)force
 {
-    if (handshaker != nil || [server_ viewOnly]) {
+    if (handshaker != nil || [server_ viewOnly] || _inputGatedForCurtainDecision) {
         return;
     }
 

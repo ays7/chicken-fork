@@ -54,6 +54,13 @@
 	IBOutlet __weak NSButton *useRetina;
 	IBOutlet __weak NSTextField *rdpScaleLabel;
 	IBOutlet __weak NSPopUpButton *rdpScalePopup;
+	IBOutlet __weak NSButton *ardCurtain;
+	IBOutlet __weak NSTextField *ardCurtainMessageLabel;
+	IBOutlet __weak NSTextField *ardCurtainMessage;
+	IBOutlet __weak NSTextField *ardScaleLabel;
+	IBOutlet __weak NSPopUpButton *ardScalePopup;
+	IBOutlet __weak NSTextField *ardQualityLabel;
+	IBOutlet __weak NSPopUpButton *ardQualityPopup;
 	IBOutlet NSButton *save;
     IBOutlet __weak NSButton *useSshTunnel;
     IBOutlet __weak NSTextField *sshHost;
@@ -97,6 +104,10 @@
 - (IBAction)useAllScreensChanged:(id)sender;
 - (IBAction)useRetinaChanged:(id)sender;
 - (IBAction)rdpScaleChanged:(id)sender;
+- (IBAction)ardCurtainChanged:(id)sender;
+- (IBAction)ardCurtainMessageChanged:(id)sender;
+- (IBAction)ardScaleChanged:(id)sender;
+- (IBAction)ardQualityChanged:(id)sender;
 - (IBAction)useSshTunnelChanged:(id)sender;
 - (IBAction)sshHostChanged:(id)sender;
 - (IBAction)useShortcutChanged:(id)sender;

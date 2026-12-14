@@ -29,9 +29,11 @@
 #import "ChickenFork-Swift.h"
 #import <AppKit/AppKit.h>
 #import <arpa/inet.h>
+#import <fcntl.h>
 #import <ifaddrs.h>
 #import <net/if.h>
 #import <netinet/in.h>
+#import <poll.h>
 #import <unistd.h>
 
 #define RFB_PREFS_LOCATION  @"Library/Preferences/cotvnc.prefs"
@@ -64,6 +66,7 @@ static ServerDataManager* gInstance = nil;
 		mExcludedVncEndpoints    = [[NSMutableSet alloc] init];
 		mExcludedVncNames        = [[NSMutableSet alloc] init];
 		mResolvingBonjourServices = [[NSMutableSet alloc] init];
+		mArdBonjourNames         = [[NSMutableSet alloc] init];
 		
 		[mGroups setObject:mServers forKey:@"All"];
 		[mGroups setObject:[NSMutableDictionary dictionaryWithCapacity:1] forKey:@"Standard"];
@@ -77,6 +80,7 @@ static ServerDataManager* gInstance = nil;
 		
 		mServiceBrowser_VNC = nil;
 		mServiceBrowser_RFB = nil;
+		mServiceBrowser_ARD = nil;
 	}
 	
 	return self;
@@ -510,6 +514,10 @@ static ServerDataManager* gInstance = nil;
 			mServiceBrowser_RFB = [[NSNetServiceBrowser alloc] init];
 			[mServiceBrowser_RFB setDelegate:self];
 			[mServiceBrowser_RFB searchForServicesOfType:@"_rfb._tcp" inDomain:@""];
+
+			mServiceBrowser_ARD = [[NSNetServiceBrowser alloc] init];
+			[mServiceBrowser_ARD setDelegate:self];
+			[mServiceBrowser_ARD searchForServicesOfType:@"_net-assistant._udp" inDomain:@""];
 		}
 		else
 		{
@@ -517,6 +525,8 @@ static ServerDataManager* gInstance = nil;
 
 			mServiceBrowser_VNC = nil;
 			mServiceBrowser_RFB = nil;
+			mServiceBrowser_ARD = nil;
+			[mArdBonjourNames removeAllObjects];
 			
 			NSMutableDictionary *rendezvousDict = [mGroups objectForKey:@"Rendezvous"];
 			NSEnumerator *rendEnum = [rendezvousDict keyEnumerator];
@@ -562,13 +572,147 @@ static ServerDataManager* gInstance = nil;
     //[self handleError:[errorDict objectForKey:NSNetServicesErrorCode]];	
 }
 
+- (void)_promoteBonjourServerToARD:(ServerFromRendezvous *)server
+{
+	if (!server) {
+		return;
+	}
+	BOOL changed = NO;
+	if (![server hasSavedProtocol] && [server remoteProtocol] != RemoteProtocolARD) {
+		[server setRemoteProtocol:RemoteProtocolARD];
+		changed = YES;
+	}
+
+	NSString *oldName = [server name];
+	if (oldName && ![oldName hasSuffix:@" (ARD)"]) {
+		NSMutableDictionary *rendDict = [mGroups objectForKey:@"Rendezvous"];
+		[mServers removeObjectForKey:oldName];
+		[rendDict removeObjectForKey:oldName];
+
+		NSMutableString *candidate = [NSMutableString stringWithFormat:@"%@ (ARD)", [server saveName]];
+		[self makeNameUnique:candidate];
+		[server updateDisplayName:candidate];
+
+		[mServers setObject:server forKey:[server name]];
+		[rendDict setObject:server forKey:[server name]];
+		changed = YES;
+	}
+
+	if (changed) {
+		[[NSNotificationCenter defaultCenter] postNotificationName:ServerChangeMsg object:server];
+		[[NSNotificationCenter defaultCenter] postNotificationName:ServerListChangeMsg object:self];
+	}
+}
+
+- (void)_probeBonjourServiceForAppleRFB:(NSNetService *)service
+{
+	NSString *serviceName = [[service name] copy];
+	NSArray<NSData *> *addresses = [[service addresses] copy];
+	if (!serviceName || [addresses count] == 0) {
+		return;
+	}
+
+	__weak typeof(self) weakSelf = self;
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+		BOOL isApple889 = NO;
+		for (NSData *addrData in addresses) {
+			if ([addrData length] < sizeof(struct sockaddr)) {
+				continue;
+			}
+			const struct sockaddr *sa = (const struct sockaddr *)[addrData bytes];
+			if (sa->sa_family != AF_INET && sa->sa_family != AF_INET6) {
+				continue;
+			}
+			int sock = socket(sa->sa_family, SOCK_STREAM, 0);
+			if (sock < 0) {
+				continue;
+			}
+			int flags = fcntl(sock, F_GETFL, 0);
+			if (flags >= 0) {
+				fcntl(sock, F_SETFL, flags | O_NONBLOCK);
+			}
+			int rc = connect(sock, sa, (socklen_t)[addrData length]);
+			if (rc < 0 && errno != EINPROGRESS) {
+				close(sock);
+				continue;
+			}
+			if (rc < 0) {
+				struct pollfd pfd = { .fd = sock, .events = POLLOUT };
+				if (poll(&pfd, 1, 1500) <= 0 || (pfd.revents & (POLLERR | POLLHUP))) {
+					close(sock);
+					continue;
+				}
+				int soErr = 0;
+				socklen_t soLen = sizeof(soErr);
+				if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &soErr, &soLen) != 0 || soErr != 0) {
+					close(sock);
+					continue;
+				}
+			}
+
+			// Read 12-byte RFB greeting ("RFB 003.889\n")
+			char banner[13] = {0};
+			size_t got = 0;
+			struct pollfd rpfd = { .fd = sock, .events = POLLIN };
+			while (got < 12) {
+				int pr = poll(&rpfd, 1, 1500);
+				if (pr <= 0 || (rpfd.revents & (POLLERR | POLLHUP))) {
+					break;
+				}
+				ssize_t n = recv(sock, banner + got, 12 - got, 0);
+				if (n <= 0) {
+					break;
+				}
+				got += (size_t)n;
+			}
+			close(sock);
+
+			if (got >= 11 && strncmp(banner, "RFB 003.889", 11) == 0) {
+				isApple889 = YES;
+			}
+			if (got >= 4) {
+				break;
+			}
+		}
+
+		if (isApple889) {
+			dispatch_async(dispatch_get_main_queue(), ^{
+				__strong typeof(weakSelf) strongSelf = weakSelf;
+				if (!strongSelf) {
+					return;
+				}
+				ServerFromRendezvous *srv = [strongSelf->mRendezvousNameToServer objectForKey:serviceName];
+				if (srv) {
+					[strongSelf _promoteBonjourServerToARD:srv];
+				}
+			});
+		}
+	});
+}
+
 // Sent when a service appears
 - (void)netServiceBrowser:(NSNetServiceBrowser *)browser
 		   didFindService:(NSNetService *)aNetService
 			   moreComing:(BOOL)moreComing
 {
 	NSString *normalizedServiceName = [self _normalizedHostKey:[aNetService name]];
+
+	if (browser == mServiceBrowser_ARD) {
+		if (normalizedServiceName.length > 0) {
+			[mArdBonjourNames addObject:normalizedServiceName];
+			ServerFromRendezvous *existing = [mRendezvousNameToServer objectForKey:[aNetService name]];
+			if (existing) {
+				[self _promoteBonjourServerToARD:existing];
+			}
+		}
+		return;
+	}
+
 	if (normalizedServiceName.length > 0 && [mExcludedVncNames containsObject:normalizedServiceName]) {
+		return;
+	}
+
+	if ([mRendezvousNameToServer objectForKey:[aNetService name]] != nil) {
 		return;
 	}
 
@@ -580,6 +724,10 @@ static ServerDataManager* gInstance = nil;
 	
 	[mServers setObject:newServer forKey:[newServer name]];
 	[[mGroups objectForKey:@"Rendezvous"] setObject:newServer forKey:[newServer name]];
+
+	if (normalizedServiceName.length > 0 && [mArdBonjourNames containsObject:normalizedServiceName]) {
+		[self _promoteBonjourServerToARD:newServer];
+	}
 	
 	NSParameterAssert( nil != [mServers objectForKey:[newServer name]] );
 	NSParameterAssert( nil != [mGroups objectForKey:@"Rendezvous"] );
@@ -606,6 +754,12 @@ static ServerDataManager* gInstance = nil;
 
 	if ([self _shouldExcludeBonjourService:sender]) {
 		[self _removeBonjourServiceNamed:[sender name]];
+		return;
+	}
+
+	ServerFromRendezvous *srv = [mRendezvousNameToServer objectForKey:[sender name]];
+	if (srv && ![[srv name] hasSuffix:@" (ARD)"]) {
+		[self _probeBonjourServiceForAppleRFB:sender];
 	}
 }
 
@@ -620,6 +774,14 @@ static ServerDataManager* gInstance = nil;
 		 didRemoveService:(NSNetService *)aNetService
 			   moreComing:(BOOL)moreComing
 {
+	if (browser == mServiceBrowser_ARD) {
+		NSString *norm = [self _normalizedHostKey:[aNetService name]];
+		if (norm.length > 0) {
+			[mArdBonjourNames removeObject:norm];
+		}
+		return;
+	}
+
 	ServerFromRendezvous* serverToRemove = [mRendezvousNameToServer objectForKey:[aNetService name]];
 	
 	if (serverToRemove != nil)
@@ -775,7 +937,7 @@ static ServerDataManager* gInstance = nil;
 
     NSMutableArray<id<IServerData>> *vncSaved = [NSMutableArray array];
     for (id<IServerData> saved in [[mGroups objectForKey:@"Standard"] allValues]) {
-        if ([saved remoteProtocol] == RemoteProtocolVNC) {
+        if ([saved remoteProtocol] == RemoteProtocolVNC || [saved remoteProtocol] == RemoteProtocolARD) {
             [vncSaved addObject:saved];
             NSString *normName = [self _normalizedHostKey:[saved name]];
             if (normName.length > 0) [mExcludedVncNames addObject:normName];
@@ -807,6 +969,8 @@ static ServerDataManager* gInstance = nil;
     mServiceBrowser_VNC = nil;
     [mServiceBrowser_RFB stop];
     mServiceBrowser_RFB = nil;
+    [mServiceBrowser_ARD stop];
+    mServiceBrowser_ARD = nil;
     mUsingRendezvous = NO;
 }
 

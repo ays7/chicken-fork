@@ -63,6 +63,9 @@ ConnectionWaiterDelegate>
     SessionScaleMode _scaleMode;
     NSTitlebarAccessoryViewController *_scaleTitlebarAccessory;
     NSSegmentedControl *_scaleSegmentedControl;
+    NSButton *_curtainTitlebarButton;
+    BOOL _sessionCurtainDesired;
+    NSString *_sessionCurtainMessage;
 
     id optionPanel;
     id infoField;
@@ -133,6 +136,17 @@ ConnectionWaiterDelegate>
 - (IBAction)requestFrameBufferUpdate:(id)sender;
 - (IBAction)setScaleFitToWindow:(id)sender;
 - (IBAction)setScaleActualSize:(id)sender;
+- (IBAction)toggleArdCurtain:(id)sender;
+- (IBAction)openArdCurtainMessagePanel:(id)sender;
+
+- (BOOL)isArdSession;
+- (BOOL)canToggleArdCurtain;
+- (BOOL)isArdCurtainActive;
+- (BOOL)sessionCurtainDesired;
+- (NSString *)sessionCurtainMessage;
+- (void)ardCapabilitiesDidUpdate;
+- (void)ardCurtainStateDidChange;
+- (void)presentCurtainUnavailablePrompt;
 
     //window delegate messages
 - (void)windowDidBecomeKey:(NSNotification *)aNotification;

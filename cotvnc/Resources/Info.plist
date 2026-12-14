@@ -54,6 +54,14 @@
 		</dict>
 		<dict>
 			<key>CFBundleURLName</key>
+			<string>ARD URL</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ard</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
 			<string>RDP URL</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
@@ -68,7 +76,7 @@
 	<key>NSAppleScriptEnabled</key>
 	<string>YES</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Discover and connect to VNC and RDP servers on the local network</string>
+	<string>Discover and connect to VNC, ARD, and RDP servers on the local network</string>
 	<key>NSMainNibFile</key>
 	<string>OSX_RFBViewer</string>
 	<key>NSPrincipalClass</key>

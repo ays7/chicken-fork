@@ -32,6 +32,7 @@
 {
 	NSNetService* service_;
     __weak id<ServerDelegate> delegate_;
+    BOOL hasSavedProtocol_;
 }
 
 + (ServerFromRendezvous *)createWithNetService:(NSNetService*)service;
@@ -40,6 +41,8 @@
 - (void)dealloc;
 
 - (bool)doYouSupport: (SUPPORT_TYPE)type;
+- (BOOL)hasSavedProtocol;
+- (void)updateDisplayName:(NSString *)displayName;
 
 - (void)netService:(NSNetService *)sender didNotResolve:(NSDictionary *)errorDict;
 - (void)netServiceDidResolveAddress:(NSNetService *)sender;

@@ -23,6 +23,7 @@
 #import "KeyEquivalent.h"
 #import "KeyEquivalentManager.h"
 #import "KeyEquivalentScenario.h"
+#import "PersistentServer.h"
 #import "PrefController.h"
 #import "ProfileManager.h"
 #import "RDPConnection.h"
@@ -129,6 +130,17 @@ enum {
     server_ = [connection server];
     host = [server_ host];
     sshTunnel = [connection sshTunnel];
+
+    if ([server_ respondsToSelector:@selector(ardCurtainEnabled)]) {
+        _sessionCurtainDesired = [server_ ardCurtainEnabled];
+    } else {
+        _sessionCurtainDesired = NO;
+    }
+    if ([server_ respondsToSelector:@selector(ardCurtainMessage)]) {
+        _sessionCurtainMessage = [[server_ ardCurtainMessage] copy];
+    } else {
+        _sessionCurtainMessage = nil;
+    }
 
 
 
@@ -725,6 +737,13 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
             [(NSMenuItem *)item setState:(_scaleMode == SessionScaleModeActualSize) ? NSControlStateValueOn : NSControlStateValueOff];
         }
         return [self _supportsScalingModes];
+    } else if (action == @selector(toggleArdCurtain:)) {
+        if ([(id)item isKindOfClass:[NSMenuItem class]]) {
+            [(NSMenuItem *)item setState:[self isArdCurtainActive] ? NSControlStateValueOn : NSControlStateValueOff];
+        }
+        return [self canToggleArdCurtain];
+    } else if (action == @selector(openArdCurtainMessagePanel:)) {
+        return [self canToggleArdCurtain];
     } else if (action == @selector(paste:)) {
         return ![self viewOnly] && connection != nil;
     } else {
@@ -745,6 +764,11 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
 - (void)_loadScaleMode
 {
+    if ([server_ remoteProtocol] == RemoteProtocolARD &&
+        [server_ respondsToSelector:@selector(ardScaleMode)]) {
+        _scaleMode = ([server_ ardScaleMode] == 1) ? SessionScaleModeActualSize : SessionScaleModeFitToWindow;
+        return;
+    }
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     NSString *key = [self _scaleModeDefaultsKey];
     if ([defaults objectForKey:key] != nil) {
@@ -758,6 +782,210 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 - (void)_saveScaleMode
 {
     [[NSUserDefaults standardUserDefaults] setInteger:_scaleMode forKey:[self _scaleModeDefaultsKey]];
+    if ([server_ remoteProtocol] == RemoteProtocolARD &&
+        [server_ respondsToSelector:@selector(setArdScaleMode:)]) {
+        [server_ setArdScaleMode:(_scaleMode == SessionScaleModeActualSize) ? 1 : 0];
+        if ([server_ isKindOfClass:[PersistentServer class]]) {
+            [[ServerDataManager sharedInstance] save];
+        }
+    }
+}
+
+- (BOOL)isArdSession
+{
+    if ([server_ remoteProtocol] == RemoteProtocolARD) {
+        return YES;
+    }
+    if ([connection isKindOfClass:[RFBConnection class]] && [(RFBConnection *)connection negotiatedApple889]) {
+        return YES;
+    }
+    return NO;
+}
+
+- (BOOL)canToggleArdCurtain
+{
+    if ([self viewOnly] || ![connection isKindOfClass:[RFBConnection class]]) {
+        return NO;
+    }
+    RFBConnection *rfb = (RFBConnection *)connection;
+    return [rfb negotiatedApple889] && [rfb serverSupportsCurtain];
+}
+
+- (BOOL)isArdCurtainActive
+{
+    if (![connection isKindOfClass:[RFBConnection class]]) {
+        return NO;
+    }
+    return [(RFBConnection *)connection isCurtainActive];
+}
+
+- (BOOL)sessionCurtainDesired
+{
+    return _sessionCurtainDesired;
+}
+
+- (NSString *)sessionCurtainMessage
+{
+    return _sessionCurtainMessage;
+}
+
+- (void)_syncCurtainTitlebarButton
+{
+    if (!_curtainTitlebarButton) {
+        return;
+    }
+    BOOL active = [self isArdCurtainActive];
+    BOOL canToggle = [self canToggleArdCurtain];
+    [_curtainTitlebarButton setEnabled:canToggle];
+    [_curtainTitlebarButton setState:(active ? NSControlStateValueOn : NSControlStateValueOff)];
+
+    NSImage *icon = nil;
+    if (@available(macOS 11.0, *)) {
+        icon = [NSImage imageWithSystemSymbolName:(active ? @"lock.display" : @"display")
+                         accessibilityDescription:NSLocalizedString(@"ArdCurtainTitlebarTooltipOff", nil)];
+        if (!icon) {
+            icon = [NSImage imageWithSystemSymbolName:(active ? @"lock.fill" : @"lock.open")
+                             accessibilityDescription:NSLocalizedString(@"ArdCurtainTitlebarTooltipOff", nil)];
+        }
+    }
+    if (!icon) {
+        icon = [NSImage imageNamed:(active ? NSImageNameLockLockedTemplate : NSImageNameLockUnlockedTemplate)];
+    }
+    [_curtainTitlebarButton setImage:icon];
+
+    if (!canToggle) {
+        if ([self viewOnly]) {
+            [_curtainTitlebarButton setToolTip:NSLocalizedString(@"ArdCurtainDisabledViewOnlyTooltip", nil)];
+        } else {
+            [_curtainTitlebarButton setToolTip:NSLocalizedString(@"ArdCurtainRequiresRemoteMgmtTooltip", nil)];
+        }
+    } else if (active) {
+        [_curtainTitlebarButton setToolTip:NSLocalizedString(@"ArdCurtainTitlebarTooltipOn", nil)];
+    } else {
+        [_curtainTitlebarButton setToolTip:NSLocalizedString(@"ArdCurtainTitlebarTooltipOff", nil)];
+    }
+}
+
+- (void)ardCapabilitiesDidUpdate
+{
+    [self _syncCurtainTitlebarButton];
+    [[NSNotificationCenter defaultCenter] postNotificationName:cotvncTouchBarNeedsUpdateNotification object:nil];
+}
+
+- (void)ardCurtainStateDidChange
+{
+    [self _syncCurtainTitlebarButton];
+    [[NSNotificationCenter defaultCenter] postNotificationName:cotvncTouchBarNeedsUpdateNotification object:nil];
+}
+
+- (void)presentCurtainUnavailablePrompt
+{
+    if (!window) {
+        return;
+    }
+    NSAlert *alert = [[NSAlert alloc] init];
+    [alert setAlertStyle:NSAlertStyleWarning];
+    [alert setMessageText:NSLocalizedString(@"ArdCurtainUnavailableTitle", nil)];
+    [alert setInformativeText:NSLocalizedString(@"ArdCurtainUnavailableMessage", nil)];
+    [alert addButtonWithTitle:NSLocalizedString(@"ArdCurtainDisconnectButton", nil)];
+    [alert addButtonWithTitle:NSLocalizedString(@"ArdCurtainContinueButton", nil)];
+
+    __weak typeof(self) weakSelf = self;
+    [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse returnCode) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
+        }
+        if (returnCode == NSAlertFirstButtonReturn) {
+            [strongSelf endSession];
+        } else {
+            strongSelf->_sessionCurtainDesired = NO;
+            if ([strongSelf->connection isKindOfClass:[RFBConnection class]]) {
+                [(RFBConnection *)strongSelf->connection setInputGatedForCurtainDecision:NO];
+            }
+            [strongSelf ardCapabilitiesDidUpdate];
+        }
+    }];
+}
+
+- (IBAction)curtainTitlebarButtonPressed:(id)sender
+{
+    NSEvent *event = [NSApp currentEvent];
+    if (event && (event.modifierFlags & NSEventModifierFlagOption) != 0) {
+        // Revert button toggle visual state before opening message sheet
+        [self _syncCurtainTitlebarButton];
+        [self openArdCurtainMessagePanel:sender];
+        return;
+    }
+    [self toggleArdCurtain:sender];
+}
+
+- (IBAction)toggleArdCurtain:(id)sender
+{
+    if (![self canToggleArdCurtain]) {
+        [self _syncCurtainTitlebarButton];
+        return;
+    }
+    RFBConnection *rfb = (RFBConnection *)connection;
+    BOOL newActive = ![rfb isCurtainActive];
+    _sessionCurtainDesired = newActive;
+    [rfb setCurtainActive:newActive message:_sessionCurtainMessage];
+}
+
+- (IBAction)openArdCurtainMessagePanel:(id)sender
+{
+    if (![self canToggleArdCurtain] || !window) {
+        return;
+    }
+    BOOL currentlyActive = [self isArdCurtainActive];
+
+    NSAlert *alert = [[NSAlert alloc] init];
+    [alert setMessageText:NSLocalizedString(@"ArdCurtainMessageSheetTitle", nil)];
+    [alert setInformativeText:NSLocalizedString(@"ArdCurtainMessageSheetInfo", nil)];
+
+    NSTextField *input = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 300, 24)];
+    [input setPlaceholderString:NSLocalizedString(@"ArdCurtainMessagePlaceholder", nil)];
+    [input setStringValue:_sessionCurtainMessage ?: @""];
+    [alert setAccessoryView:input];
+
+    if (currentlyActive) {
+        [alert addButtonWithTitle:NSLocalizedString(@"ArdCurtainUpdateButton", nil)];
+        [alert addButtonWithTitle:NSLocalizedString(@"Cancel", nil)];
+    } else {
+        [alert addButtonWithTitle:NSLocalizedString(@"ArdCurtainEnableButton", nil)];
+        [alert addButtonWithTitle:NSLocalizedString(@"ArdCurtainSaveMessageButton", nil)];
+        [alert addButtonWithTitle:NSLocalizedString(@"Cancel", nil)];
+    }
+
+    __weak typeof(self) weakSelf = self;
+    [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse returnCode) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
+        }
+        NSString *newMsg = [input stringValue];
+        NSString *trimmed = newMsg ? [newMsg stringByTrimmingCharactersInSet:[NSCharacterSet newlineCharacterSet]] : @"";
+
+        if (currentlyActive) {
+            if (returnCode == NSAlertFirstButtonReturn) {
+                strongSelf->_sessionCurtainMessage = ([trimmed length] > 0) ? [trimmed copy] : nil;
+                if ([strongSelf canToggleArdCurtain]) {
+                    [(RFBConnection *)strongSelf->connection setCurtainActive:YES message:strongSelf->_sessionCurtainMessage];
+                }
+            }
+        } else {
+            if (returnCode == NSAlertFirstButtonReturn) {
+                strongSelf->_sessionCurtainMessage = ([trimmed length] > 0) ? [trimmed copy] : nil;
+                strongSelf->_sessionCurtainDesired = YES;
+                if ([strongSelf canToggleArdCurtain]) {
+                    [(RFBConnection *)strongSelf->connection setCurtainActive:YES message:strongSelf->_sessionCurtainMessage];
+                }
+            } else if (returnCode == NSAlertSecondButtonReturn) {
+                strongSelf->_sessionCurtainMessage = ([trimmed length] > 0) ? [trimmed copy] : nil;
+            }
+        }
+    }];
+    [[alert window] makeFirstResponder:input];
 }
 
 - (void)_installScaleTitlebarAccessoryIfNeeded
@@ -775,8 +1003,28 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     [seg setSelectedSegment:_scaleMode];
 
     NSRect segFrame = [seg frame];
-    NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(segFrame) + 8.0, 26.0)];
-    segFrame.origin.x = 4.0;
+    BOOL showCurtain = [self isArdSession];
+    CGFloat curtainW = showCurtain ? 30.0 : 0.0;
+    CGFloat gap = showCurtain ? 6.0 : 0.0;
+    NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, curtainW + gap + NSWidth(segFrame) + 8.0, 26.0)];
+
+    CGFloat xCursor = 4.0;
+    if (showCurtain) {
+        NSButton *curtainBtn = [[NSButton alloc] initWithFrame:NSMakeRect(xCursor, floor((26.0 - 20.0) * 0.5), curtainW, 20.0)];
+        [curtainBtn setBezelStyle:NSBezelStyleTexturedRounded];
+        [curtainBtn setButtonType:NSButtonTypePushOnPushOff];
+        [curtainBtn setControlSize:NSControlSizeSmall];
+        [curtainBtn setTitle:@""];
+        [curtainBtn setImagePosition:NSImageOnly];
+        [curtainBtn setTarget:self];
+        [curtainBtn setAction:@selector(curtainTitlebarButtonPressed:)];
+        [container addSubview:curtainBtn];
+        _curtainTitlebarButton = curtainBtn;
+        [self _syncCurtainTitlebarButton];
+        xCursor += curtainW + gap;
+    }
+
+    segFrame.origin.x = xCursor;
     segFrame.origin.y = floor((NSHeight(container.frame) - NSHeight(segFrame)) * 0.5);
     [seg setFrame:segFrame];
     [container addSubview:seg];

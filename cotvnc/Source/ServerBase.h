@@ -53,6 +53,11 @@
     BOOL                 _shortcutEnabled;
     NSString            *_shortcutCharacters;
     NSEventModifierFlags _shortcutModifiers;
+
+    BOOL      _ardCurtainEnabled;
+    NSString *_ardCurtainMessage;
+    int       _ardScaleMode;    // 0 = Fit to Window, 1 = Actual Size (1:1)
+    int       _ardQualityMode;  // ARDQualityMode (0..3)
 }
 
 - (id)init;
@@ -117,5 +122,14 @@
 - (NSEventModifierFlags)shortcutModifiers;
 - (void)setShortcutModifiers:(NSEventModifierFlags)modifiers;
 - (NSString *)shortcutDisplayString;
+
+- (BOOL)ardCurtainEnabled;
+- (void)setArdCurtainEnabled:(BOOL)enabled;
+- (NSString *)ardCurtainMessage;
+- (void)setArdCurtainMessage:(NSString *)message;
+- (int)ardScaleMode;
+- (void)setArdScaleMode:(int)scaleMode;
+- (int)ardQualityMode;
+- (void)setArdQualityMode:(int)qualityMode;
 
 @end

@@ -67,7 +67,11 @@
 - (void)sendClientInit
 {
     unsigned char shared = [connection connectShared] ? 1 : 0;
-    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Sending ClientInit byte (shared=%d)...", connection, [connection fileDescriptor], shared);
+    if ([connection negotiatedApple889]) {
+        shared |= rfbClientInitExtendedFlag;
+    }
+    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Sending ClientInit byte (0x%02X, apple889=%@)...",
+                  connection, [connection fileDescriptor], shared, [connection negotiatedApple889] ? @"YES" : @"NO");
 
     [connection writeBytes:&shared length:1];
     serverInitReader = [[RFBServerInitReader alloc] initWithConnection: connection andHandshaker: self];

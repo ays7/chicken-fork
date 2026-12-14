@@ -8,6 +8,13 @@
     <objects>
         <customObject id="-2" userLabel="File's Owner" customClass="ServerDataViewController">
             <connections>
+                <outlet property="ardCurtain" destination="ard-curt-1" id="ard-out-1"/>
+                <outlet property="ardCurtainMessage" destination="ard-msg-1" id="ard-out-2"/>
+                <outlet property="ardCurtainMessageLabel" destination="ard-msg-lbl-1" id="ard-out-3"/>
+                <outlet property="ardQualityLabel" destination="ard-qual-lbl-1" id="ard-out-6"/>
+                <outlet property="ardQualityPopup" destination="ard-qual-pop-1" id="ard-out-7"/>
+                <outlet property="ardScaleLabel" destination="ard-scl-lbl-1" id="ard-out-4"/>
+                <outlet property="ardScalePopup" destination="ard-scl-pop-1" id="ard-out-5"/>
                 <outlet property="box" destination="23" id="45"/>
                 <outlet property="connectBtn" destination="14" id="62"/>
                 <outlet property="connectIndicator" destination="27" id="55"/>
@@ -47,28 +54,29 @@
         <window title="Connect" allowsToolTipsWhenApplicationIsInactive="NO" autorecalculatesKeyViewLoop="NO" releasedWhenClosed="NO" visibleAtLaunch="NO" animationBehavior="default" id="6" userLabel="Connect" customClass="NSPanel">
             <windowStyleMask key="styleMask" titled="YES" closable="YES"/>
             <windowPositionMask key="initialPositionMask" leftStrut="YES" rightStrut="YES" topStrut="YES" bottomStrut="YES"/>
-            <rect key="contentRect" x="472" y="412" width="456" height="493"/>
+            <rect key="contentRect" x="472" y="412" width="456" height="539"/>
             <rect key="screenRect" x="0.0" y="0.0" width="3840" height="2130"/>
             <value key="minSize" type="size" width="213" height="107"/>
             <view key="contentView" id="5">
-                <rect key="frame" x="0.0" y="0.0" width="456" height="493"/>
+                <rect key="frame" x="0.0" y="0.0" width="456" height="539"/>
                 <autoresizingMask key="autoresizingMask"/>
                 <subviews>
                     <box fixedFrame="YES" boxType="custom" borderType="line" title="Box" titlePosition="noTitle" translatesAutoresizingMaskIntoConstraints="NO" id="23">
-                        <rect key="frame" x="20" y="20" width="416" height="453"/>
+                        <rect key="frame" x="20" y="20" width="416" height="499"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <view key="contentView" id="AAr-Jm-Feh">
-                            <rect key="frame" x="1" y="1" width="414" height="451"/>
+                            <rect key="frame" x="1" y="1" width="414" height="497"/>
                             <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                             <subviews>
                                 <segmentedControl verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="150">
-                                    <rect key="frame" x="140" y="417" width="130" height="24"/>
+                                    <rect key="frame" x="140" y="463" width="192" height="24"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <segmentedCell key="cell" borderStyle="border" alignment="left" style="rounded" trackingMode="selectOne" id="154">
                                         <font key="font" metaFont="system"/>
                                         <segments>
                                             <segment label="VNC" width="60" selected="YES"/>
-                                            <segment label="RDP" width="60"/>
+                                            <segment label="ARD" width="60" tag="2"/>
+                                            <segment label="RDP" width="60" tag="1"/>
                                         </segments>
                                     </segmentedCell>
                                     <connections>
@@ -76,7 +84,7 @@
                                     </connections>
                                 </segmentedControl>
                                 <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" fixedFrame="YES" preferredMaxLayoutWidth="130" translatesAutoresizingMaskIntoConstraints="NO" id="151">
-                                    <rect key="frame" x="4" y="421" width="130" height="17"/>
+                                    <rect key="frame" x="4" y="467" width="130" height="17"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" alignment="right" title="Protocol:" id="156">
                                         <font key="font" metaFont="system"/>
@@ -85,7 +93,7 @@
                                     </textFieldCell>
                                 </textField>
                                 <textField toolTip="The host name or IP address of the server to which you wish to connect.  You can optionally append a port number with a colon." focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="11">
-                                    <rect key="frame" x="140" y="387" width="268" height="22"/>
+                                    <rect key="frame" x="140" y="433" width="268" height="22"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" alignment="left" placeholderString="server address" drawsBackground="YES" id="116">
                                         <font key="font" metaFont="system"/>
@@ -98,7 +106,7 @@
                                     </connections>
                                 </textField>
                                 <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" fixedFrame="YES" preferredMaxLayoutWidth="130" translatesAutoresizingMaskIntoConstraints="NO" id="8">
-                                    <rect key="frame" x="4" y="389" width="130" height="17"/>
+                                    <rect key="frame" x="4" y="435" width="130" height="17"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" alignment="right" title="Host:" id="113">
                                         <font key="font" metaFont="system"/>
@@ -107,7 +115,7 @@
                                     </textFieldCell>
                                 </textField>
                                 <textField toolTip="The display number of the server to which you wish to connect" focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="18">
-                                    <rect key="frame" x="140" y="353" width="60" height="22"/>
+                                    <rect key="frame" x="140" y="399" width="60" height="22"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" alignment="right" title="0" placeholderString="0" drawsBackground="YES" id="120">
                                         <numberFormatter key="formatter" formatterBehavior="10_0" positiveFormat="0" negativeFormat="-0" localizesFormat="NO" hasThousandSeparators="NO" thousandSeparator="," id="49">
@@ -127,11 +135,11 @@
                                     </textFieldCell>
                                     <connections>
                                         <outlet property="delegate" destination="-2" id="90"/>
-                                        <outlet property="nextKeyView" destination="152" id="83"/>
+                                        <outlet property="nextKeyView" destination="7" id="83"/>
                                     </connections>
                                 </textField>
                                 <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" fixedFrame="YES" preferredMaxLayoutWidth="130" translatesAutoresizingMaskIntoConstraints="NO" id="15">
-                                    <rect key="frame" x="4" y="349" width="130" height="24"/>
+                                    <rect key="frame" x="4" y="395" width="130" height="24"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" alignment="right" title="Display or port:" id="118">
                                         <font key="font" metaFont="system"/>
@@ -140,7 +148,7 @@
                                     </textFieldCell>
                                 </textField>
                                 <textField focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="127">
-                                    <rect key="frame" x="206" y="356" width="204" height="17"/>
+                                    <rect key="frame" x="206" y="402" width="204" height="17"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="left" title="Display 10 is port 5910" id="128">
                                         <font key="font" metaFont="system"/>
@@ -148,8 +156,8 @@
                                         <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
                                     </textFieldCell>
                                 </textField>
-                                <textField toolTip="The user name for the server (optional for VNC, standard for RDP)" focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="152">
-                                    <rect key="frame" x="140" y="321" width="268" height="22"/>
+                                <textField toolTip="The user name for the server (macOS account for ARD, Windows account for RDP)" focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="152">
+                                    <rect key="frame" x="140" y="399" width="268" height="22"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" alignment="left" placeholderString="user name" drawsBackground="YES" id="157">
                                         <font key="font" metaFont="system"/>
@@ -163,7 +171,7 @@
                                     </connections>
                                 </textField>
                                 <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" fixedFrame="YES" preferredMaxLayoutWidth="130" translatesAutoresizingMaskIntoConstraints="NO" id="153">
-                                    <rect key="frame" x="4" y="323" width="130" height="17"/>
+                                    <rect key="frame" x="4" y="401" width="130" height="17"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" alignment="right" title="Username:" id="169">
                                         <font key="font" metaFont="system"/>
@@ -172,7 +180,7 @@
                                     </textFieldCell>
                                 </textField>
                                 <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" fixedFrame="YES" preferredMaxLayoutWidth="130" translatesAutoresizingMaskIntoConstraints="NO" id="10">
-                                    <rect key="frame" x="4" y="294" width="130" height="17"/>
+                                    <rect key="frame" x="4" y="372" width="130" height="17"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" alignment="right" title="Password:" id="115">
                                         <font key="font" metaFont="system"/>
@@ -181,7 +189,7 @@
                                     </textFieldCell>
                                 </textField>
                                 <textField toolTip="The password for the server to which you wish to connect" focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="7" customClass="NSSecureTextField">
-                                    <rect key="frame" x="140" y="291" width="268" height="22"/>
+                                    <rect key="frame" x="140" y="369" width="268" height="22"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" alignment="left" drawsBackground="YES" id="112">
                                         <font key="font" metaFont="cellTitle"/>
@@ -194,7 +202,7 @@
                                     </connections>
                                 </textField>
                                 <button toolTip="Store this password in your Keychain for automatic retrieval next time." imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="20">
-                                    <rect key="frame" x="138" y="267" width="272" height="18"/>
+                                    <rect key="frame" x="138" y="345" width="272" height="18"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <buttonCell key="cell" type="check" title="Remember Password" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="121">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -206,7 +214,7 @@
                                     </connections>
                                 </button>
                                 <textField focusRingType="none" verticalHuggingPriority="750" horizontalCompressionResistancePriority="250" fixedFrame="YES" preferredMaxLayoutWidth="130" translatesAutoresizingMaskIntoConstraints="NO" id="25">
-                                    <rect key="frame" x="4" y="244" width="130" height="17"/>
+                                    <rect key="frame" x="4" y="322" width="130" height="17"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" alignment="right" title="Profile:" id="122">
                                         <font key="font" metaFont="system"/>
@@ -215,7 +223,7 @@
                                     </textFieldCell>
                                 </textField>
                                 <popUpButton toolTip="Select your desired connection profile." imageHugsTitle="YES" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="17">
-                                    <rect key="frame" x="137" y="237" width="274" height="26"/>
+                                    <rect key="frame" x="137" y="315" width="274" height="26"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <popUpButtonCell key="cell" type="push" title="default" bezelStyle="rounded" alignment="left" lineBreakMode="clipping" state="on" borderStyle="border" inset="2" arrowPosition="arrowAtCenter" preferredEdge="maxY" selectedItem="13" id="119">
                                         <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -232,7 +240,7 @@
                                     </connections>
                                 </popUpButton>
                                 <button toolTip="Keyboard and mouse events will not be sent to the server, you will only be observing." imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="98">
-                                    <rect key="frame" x="138" y="205" width="272" height="18"/>
+                                    <rect key="frame" x="138" y="283" width="272" height="18"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <buttonCell key="cell" type="check" title="View only" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="126">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -243,7 +251,7 @@
                                     </connections>
                                 </button>
                                 <button toolTip="Other clients can connect to the server at the same time as you." imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="26">
-                                    <rect key="frame" x="138" y="184" width="272" height="18"/>
+                                    <rect key="frame" x="138" y="262" width="272" height="18"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <buttonCell key="cell" type="check" title="Allow other clients to connect" imagePosition="leading" alignment="left" inset="2" id="123">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -255,7 +263,7 @@
                                     </connections>
                                 </button>
                                 <button toolTip="Hide your menubar and Dock and use the entire screen." imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="92">
-                                    <rect key="frame" x="138" y="163" width="272" height="18"/>
+                                    <rect key="frame" x="138" y="240" width="272" height="18"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <buttonCell key="cell" type="check" title="Fullscreen display" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="124">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -267,7 +275,7 @@
                                     </connections>
                                 </button>
                                 <button toolTip="Use all connected displays for the full-screen RDP session." imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="170">
-                                    <rect key="frame" x="156" y="144" width="254" height="18"/>
+                                    <rect key="frame" x="156" y="240" width="254" height="18"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <buttonCell key="cell" type="check" title="Use all screens" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="171">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -278,7 +286,7 @@
                                     </connections>
                                 </button>
                                 <button toolTip="Use native Retina pixel resolution and Windows DPI scaling." imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="174">
-                                    <rect key="frame" x="138" y="172" width="272" height="18"/>
+                                    <rect key="frame" x="138" y="218" width="272" height="18"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <buttonCell key="cell" type="check" title="Optimize for Retina displays" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="176">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -289,7 +297,7 @@
                                     </connections>
                                 </button>
                                 <textField focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="177">
-                                    <rect key="frame" x="154" y="150" width="76" height="17"/>
+                                    <rect key="frame" x="154" y="196" width="76" height="17"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" sendsActionOnEndEditing="YES" title="Scale:" id="181">
                                         <font key="font" metaFont="system"/>
@@ -298,7 +306,7 @@
                                     </textFieldCell>
                                 </textField>
                                 <popUpButton verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="179">
-                                    <rect key="frame" x="234" y="145" width="110" height="25"/>
+                                    <rect key="frame" x="234" y="191" width="110" height="25"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <popUpButtonCell key="cell" type="push" title="Auto" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" selectedItem="184" id="182">
                                         <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
@@ -316,8 +324,95 @@
                                         <action selector="rdpScaleChanged:" target="-2" id="188"/>
                                     </connections>
                                 </popUpButton>
+                                <button toolTip="Blank and lock the remote Mac's physical display while you control it (requires Remote Management on the target Mac)." imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="ard-curt-1">
+                                    <rect key="frame" x="138" y="240" width="272" height="18"/>
+                                    <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
+                                    <buttonCell key="cell" type="check" title="Hide remote display (Curtain)" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="ard-curt-cell-1">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="system"/>
+                                    </buttonCell>
+                                    <connections>
+                                        <action selector="ardCurtainChanged:" target="-2" id="ard-act-1"/>
+                                    </connections>
+                                </button>
+                                <textField focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="ard-msg-lbl-1">
+                                    <rect key="frame" x="154" y="215" width="76" height="17"/>
+                                    <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
+                                    <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" sendsActionOnEndEditing="YES" title="Message:" id="ard-msg-lbl-cell-1">
+                                        <font key="font" metaFont="system"/>
+                                        <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                        <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                    </textFieldCell>
+                                </textField>
+                                <textField toolTip="Optional message displayed on the remote Mac's locked curtain screen (up to 512 bytes)." focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="ard-msg-1">
+                                    <rect key="frame" x="234" y="213" width="174" height="22"/>
+                                    <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
+                                    <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" alignment="left" placeholderString="Lock screen message (optional)" drawsBackground="YES" id="ard-msg-cell-1">
+                                        <font key="font" metaFont="system"/>
+                                        <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                        <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                    </textFieldCell>
+                                    <connections>
+                                        <action selector="ardCurtainMessageChanged:" target="-2" id="ard-act-2"/>
+                                        <outlet property="delegate" destination="-2" id="ard-del-2"/>
+                                    </connections>
+                                </textField>
+                                <textField focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="ard-scl-lbl-1">
+                                    <rect key="frame" x="138" y="187" width="92" height="17"/>
+                                    <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
+                                    <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" sendsActionOnEndEditing="YES" title="Scaling:" id="ard-scl-lbl-cell-1">
+                                        <font key="font" metaFont="system"/>
+                                        <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                        <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                    </textFieldCell>
+                                </textField>
+                                <popUpButton verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="ard-scl-pop-1">
+                                    <rect key="frame" x="234" y="182" width="174" height="25"/>
+                                    <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
+                                    <popUpButtonCell key="cell" type="push" title="Fit to Window" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" selectedItem="ard-scl-fit" id="ard-scl-pop-cell-1">
+                                        <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
+                                        <font key="font" metaFont="menu"/>
+                                        <menu key="menu" id="ard-scl-menu-1">
+                                            <items>
+                                                <menuItem title="Fit to Window" state="on" id="ard-scl-fit"/>
+                                                <menuItem title="Actual Size (1:1)" tag="1" id="ard-scl-1to1"/>
+                                            </items>
+                                        </menu>
+                                    </popUpButtonCell>
+                                    <connections>
+                                        <action selector="ardScaleChanged:" target="-2" id="ard-act-3"/>
+                                    </connections>
+                                </popUpButton>
+                                <textField focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="ard-qual-lbl-1">
+                                    <rect key="frame" x="138" y="158" width="92" height="17"/>
+                                    <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
+                                    <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" sendsActionOnEndEditing="YES" title="Quality:" id="ard-qual-lbl-cell-1">
+                                        <font key="font" metaFont="system"/>
+                                        <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                        <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                    </textFieldCell>
+                                </textField>
+                                <popUpButton verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="ard-qual-pop-1">
+                                    <rect key="frame" x="234" y="153" width="174" height="25"/>
+                                    <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
+                                    <popUpButtonCell key="cell" type="push" title="Use Profile" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" selectedItem="ard-qual-prof" id="ard-qual-pop-cell-1">
+                                        <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
+                                        <font key="font" metaFont="menu"/>
+                                        <menu key="menu" id="ard-qual-menu-1">
+                                            <items>
+                                                <menuItem title="Use Profile" state="on" id="ard-qual-prof"/>
+                                                <menuItem title="High (32-bit)" tag="1" id="ard-qual-high"/>
+                                                <menuItem title="Balanced" tag="2" id="ard-qual-bal"/>
+                                                <menuItem title="Fast (16-bit)" tag="3" id="ard-qual-fast"/>
+                                            </items>
+                                        </menu>
+                                    </popUpButtonCell>
+                                    <connections>
+                                        <action selector="ardQualityChanged:" target="-2" id="ard-act-4"/>
+                                    </connections>
+                                </popUpButton>
                                 <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="131">
-                                    <rect key="frame" x="138" y="138" width="272" height="18"/>
+                                    <rect key="frame" x="138" y="128" width="272" height="18"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <buttonCell key="cell" type="check" title="Tunnel over SSH" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="132">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -328,7 +423,7 @@
                                     </connections>
                                 </button>
                                 <textField focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="135">
-                                    <rect key="frame" x="4" y="115" width="130" height="17"/>
+                                    <rect key="frame" x="4" y="105" width="130" height="17"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="right" title="SSH host:" id="136">
                                         <font key="font" metaFont="system"/>
@@ -337,7 +432,7 @@
                                     </textFieldCell>
                                 </textField>
                                 <textField focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="133">
-                                    <rect key="frame" x="140" y="110" width="268" height="22"/>
+                                    <rect key="frame" x="140" y="100" width="268" height="22"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" drawsBackground="YES" id="134">
                                         <font key="font" metaFont="system"/>

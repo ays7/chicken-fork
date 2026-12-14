@@ -49,12 +49,14 @@
 	NSMutableSet* mExcludedVncEndpoints;
 	NSMutableSet* mExcludedVncNames;
 	NSMutableSet* mResolvingBonjourServices;
+	NSMutableSet* mArdBonjourNames;
 	
 	bool mPostMessages;
 	
 	// Keeps track of search status
 	NSNetServiceBrowser *mServiceBrowser_VNC;
 	NSNetServiceBrowser *mServiceBrowser_RFB;
+	NSNetServiceBrowser *mServiceBrowser_ARD;
 	BOOL mSearching;
 	bool mUsingRendezvous;
 }

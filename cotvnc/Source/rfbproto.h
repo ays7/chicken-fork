@@ -167,6 +167,11 @@ typedef struct {
 #define rfbProtocolVersionFormat "RFB %03d.%03d\n"
 #define rfbProtocolMajorVersion 3
 #define rfbProtocolMinorVersion 8
+#define rfbProtocolAppleMinorVersion 889
+
+#define rfbClientInitExtendedFlag 0x80
+#define rfbAppleSetCurtain        0x0c
+#define rfbAppleMaxCurtainNoteBytes 512
 
 typedef char rfbProtocolVersionMsg[13];	/* allow extra byte for null */
 

@@ -20,14 +20,16 @@
 
 #import "RFBServerInitReader.h"
 #import "ByteBlockReader.h"
+#import "RFBConnection.h"
 #import "RFBHandshaker.h"
 #import "RFBStringReader.h"
+#import "debug.h"
 
 @implementation ServerInitMessage
 
 - (void)setFixed:(NSData*)data
 {
-    memcpy(&fixed, [data bytes], sizeof(fixed));
+    memcpy(&fixed, [data bytes], MIN([data length], sizeof(fixed)));
     fixed.framebufferWidth = ntohs(fixed.framebufferWidth);
     fixed.framebufferHeight = ntohs(fixed.framebufferHeight);
     fixed.format.redMax = ntohs(fixed.format.redMax);
@@ -59,6 +61,40 @@
     return s;
 }
 
+- (void)setAppleExtendedFlags:(uint32_t)flags acceptedMessages:(const uint8_t *)bitmap
+{
+    hasAppleExtendedInit = YES;
+    appleServerFlags = flags;
+    if (bitmap) {
+        memcpy(appleAcceptedMessages, bitmap, sizeof(appleAcceptedMessages));
+    } else {
+        memset(appleAcceptedMessages, 0, sizeof(appleAcceptedMessages));
+    }
+}
+
+- (BOOL)hasAppleExtendedInit
+{
+    return hasAppleExtendedInit;
+}
+
+- (uint32_t)appleServerFlags
+{
+    return appleServerFlags;
+}
+
+- (BOOL)supportsAppleMessageType:(uint8_t)msgType
+{
+    if (!hasAppleExtendedInit) {
+        return NO;
+    }
+    unsigned int byteIndex = msgType / 8;
+    unsigned int bitIndex = msgType % 8;
+    if (byteIndex >= sizeof(appleAcceptedMessages)) {
+        return NO;
+    }
+    return (appleAcceptedMessages[byteIndex] & (uint8_t)(0x80u >> bitIndex)) != 0;
+}
+
 @end
 
 @implementation RFBServerInitReader
@@ -72,6 +108,7 @@
         nameReader = [[RFBStringReader alloc] initTarget:self
                 action:@selector(setName:) connection: connection];
         msg = [[ServerInitMessage alloc] init];
+        pendingNameLength = 0;
     }
     return self;
 }
@@ -81,14 +118,62 @@
     ByteBlockReader *blockReader;
 
     blockReader = [[ByteBlockReader alloc] initTarget:self
-            action:@selector(setBlock:) size:20];
+            action:@selector(setBlock:) size:24];
     [connection setReader:blockReader];
 }
 
 - (void)setBlock:(NSData*)theBlock
 {
     [msg setFixed:theBlock];
+    const uint8_t *bytes = (const uint8_t *)[theBlock bytes];
+    uint32_t rawNameLen = 0;
+    memcpy(&rawNameLen, bytes + 20, sizeof(rawNameLen));
+    pendingNameLength = ntohl(rawNameLen);
+
+    if ([connection negotiatedApple889] && pendingNameLength == 2) {
+        // Extended Apple ServerInit: 2-byte "00 00" placeholder + u32 flags + 16-byte accepted-message bitmap
+        ByteBlockReader *extReader = [[ByteBlockReader alloc] initTarget:self
+                                                                  action:@selector(setAppleExtendedBlock:)
+                                                                    size:22];
+        [connection setReader:extReader];
+        return;
+    }
+
+    if (pendingNameLength == 0) {
+        [self setName:@""];
+        return;
+    }
+
+    ByteBlockReader *rawNameReader = [[ByteBlockReader alloc] initTarget:self
+                                                                  action:@selector(setRawNameData:)
+                                                                    size:pendingNameLength];
+    [connection setReader:rawNameReader];
+}
+
+- (void)setAppleExtendedBlock:(NSData *)extData
+{
+    const uint8_t *bytes = (const uint8_t *)[extData bytes];
+    uint32_t rawFlags = 0;
+    memcpy(&rawFlags, bytes + 2, sizeof(rawFlags));
+    uint32_t flags = ntohl(rawFlags);
+    const uint8_t *bitmap = bytes + 6;
+    [msg setAppleExtendedFlags:flags acceptedMessages:bitmap];
+
+    DiagnosticLog(DiagnosticLogLevelBasic,
+                  @"Apple Extended ServerInit: flags=0x%08X, bitmap=%02X %02X %02X %02X %02X..., curtainSupported=%@",
+                  flags, bitmap[0], bitmap[1], bitmap[2], bitmap[3], bitmap[4],
+                  [msg supportsAppleMessageType:rfbAppleSetCurtain] ? @"YES" : @"NO");
+
     [nameReader readString];
+}
+
+- (void)setRawNameData:(NSData *)nameData
+{
+    NSString *decoded = [[NSString alloc] initWithData:nameData encoding:NSUTF8StringEncoding];
+    if (!decoded) {
+        decoded = [[NSString alloc] initWithData:nameData encoding:NSISOLatin1StringEncoding];
+    }
+    [self setName:decoded ?: @""];
 }
 
 - (void)setName:(NSString*)aName

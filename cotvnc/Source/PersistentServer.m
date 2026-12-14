@@ -52,6 +52,26 @@
         }
         _username = [[dict objectForKey:@"username"] copy];
 
+        NSNumber *curtainObj = [dict objectForKey:@"ardCurtainEnabled"];
+        _ardCurtainEnabled = [curtainObj boolValue];
+        NSString *curtainMsg = [dict objectForKey:@"ardCurtainMessage"];
+        if (curtainMsg && [curtainMsg length] > 0) {
+            _ardCurtainMessage = [curtainMsg copy];
+        }
+        _ardScaleMode = ([[dict objectForKey:@"ardScaleMode"] intValue] == 1) ? 1 : 0;
+        int qMode = [[dict objectForKey:@"ardQualityMode"] intValue];
+        _ardQualityMode = (qMode >= ARDQualityModeProfile && qMode <= ARDQualityModeFast) ? qMode : ARDQualityModeProfile;
+
+        // One-time migration: existing saved VNC servers with a saved username predate
+        // RemoteProtocolARD and represent macOS ARD servers. Promote them once to ARD.
+        if (_remoteProtocol == RemoteProtocolVNC && curtainObj == nil && _username != nil) {
+            NSString *trimmedUser = [_username stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if ([trimmedUser length] > 0) {
+                _remoteProtocol = RemoteProtocolARD;
+                _shared = YES;
+            }
+        }
+
         _viewOnly = [[dict objectForKey:@"viewOnly"] boolValue];
         _profile = [[ProfileDataManager sharedInstance]
                             profileForKey:[dict objectForKey:@"lastProfile"]];
@@ -107,6 +127,12 @@
         [propertyDict setObject:[NSNumber numberWithUnsignedInteger:(NSUInteger)_shortcutModifiers]
                          forKey:@"shortcutModifiers"];
     }
+    [propertyDict setObject:[NSNumber numberWithBool:_ardCurtainEnabled] forKey:@"ardCurtainEnabled"];
+    if (_ardCurtainMessage && [_ardCurtainMessage length] > 0) {
+        [propertyDict setObject:_ardCurtainMessage forKey:@"ardCurtainMessage"];
+    }
+    [propertyDict setObject:[NSNumber numberWithInt:_ardScaleMode] forKey:@"ardScaleMode"];
+    [propertyDict setObject:[NSNumber numberWithInt:_ardQualityMode] forKey:@"ardQualityMode"];
 
     return propertyDict;
 }

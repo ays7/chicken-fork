@@ -23,6 +23,7 @@
 #import "debug.h"
 #import "FrameBuffer.h"
 #import "FrameBufferUpdateReader.h"
+#import "IServerData.h"
 #import "PrefController.h"
 #import "Profile.h"
 #import "RFBServerInitReader.h"
@@ -68,12 +69,71 @@
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+- (ARDQualityMode)effectiveArdQualityMode
+{
+    id<IServerData> server = [connection server];
+    if (server && [server remoteProtocol] == RemoteProtocolARD &&
+        [server respondsToSelector:@selector(ardQualityMode)]) {
+        return (ARDQualityMode)[server ardQualityMode];
+    }
+    return ARDQualityModeProfile;
+}
+
 /* Sends the list of supported encodings to the server. Note that it only
  * buffers the message, without actually writing it. It is assumed that a
  * subsequent message will be written without buffering. */
 - (void)setEncodings
 {
     Profile* profile = [connection profile];
+    ARDQualityMode ardQuality = [self effectiveArdQualityMode];
+    if (ardQuality != ARDQualityModeProfile) {
+        CARD32 encList[16];
+        CARD16 count = 0;
+
+        encList[count++] = rfbEncodingCopyRect;
+        if (ardQuality == ARDQualityModeHigh) {
+            encList[count++] = rfbEncodingZRLE;
+            encList[count++] = rfbEncodingZlib;
+            encList[count++] = rfbEncodingHextile;
+            encList[count++] = rfbEncodingRaw;
+        } else if (ardQuality == ARDQualityModeBalanced) {
+            encList[count++] = rfbEncodingTight;
+            encList[count++] = rfbEncodingQualityLevel5;
+            encList[count++] = rfbEncodingZRLE;
+            encList[count++] = rfbEncodingZlib;
+            encList[count++] = rfbEncodingHextile;
+            encList[count++] = rfbEncodingRaw;
+        } else { // ARDQualityModeFast
+            encList[count++] = rfbEncodingTight;
+            encList[count++] = rfbEncodingQualityLevel3;
+            encList[count++] = rfbEncodingZRLE;
+            encList[count++] = rfbEncodingZlib;
+            encList[count++] = rfbEncodingHextile;
+            encList[count++] = rfbEncodingRaw;
+        }
+
+        encList[count++] = rfbEncodingDesktopName;
+        encList[count++] = rfbEncodingLastRect;
+        encList[count++] = rfbEncodingDesktopSize;
+        if (![connection viewOnly]) {
+            encList[count++] = rfbEncodingPointerPos;
+            encList[count++] = rfbEncodingRichCursor;
+        }
+
+        rfbSetEncodingsMsg msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.type = rfbSetEncodings;
+        msg.nEncodings = htons(count);
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBProtocol setEncodings (ARD quality=%ld): sending %d encodings...",
+                      connection, [connection fileDescriptor], (long)ardQuality, count);
+        [connection writeBufferedBytes:(unsigned char*)&msg length:sizeof(msg)];
+        for (CARD16 i = 0; i < count; i++) {
+            CARD32 enc = htonl(encList[i]);
+            [connection writeBufferedBytes:(unsigned char*)&enc length:sizeof(CARD32)];
+        }
+        return;
+    }
+
     CARD16 i;
     CARD16 l = [profile numEnabledEncodingsIfViewOnly:[connection viewOnly]];
     rfbSetEncodingsMsg msg;
@@ -111,7 +171,24 @@
     msg.type = rfbSetPixelFormat;
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBProtocol sendType: sent client message type %u (rfbSetPixelFormat)", connection, [connection fileDescriptor], rfbSetPixelFormat);
     aFormat->trueColour = YES;
-    if([profile useServerNativeFormat]) {
+    ARDQualityMode ardQuality = [self effectiveArdQualityMode];
+    if (ardQuality == ARDQualityModeFast) {
+        // Apple Quartz 16-bit RGB555 (5-5-5) supported by screensharingd
+        aFormat->bitsPerPixel = 16;
+        aFormat->depth = 15;
+        aFormat->bigEndian = [FrameBuffer bigEndian];
+        aFormat->trueColour = YES;
+        aFormat->redMax = 31;
+        aFormat->greenMax = 31;
+        aFormat->blueMax = 31;
+        aFormat->redShift = 10;
+        aFormat->greenShift = 5;
+        aFormat->blueShift = 0;
+    } else if (ardQuality == ARDQualityModeHigh || ardQuality == ARDQualityModeBalanced) {
+        [[PrefController sharedController] getLocalPixelFormat:aFormat];
+        aFormat->bigEndian = [FrameBuffer bigEndian];
+        aFormat->trueColour = YES;
+    } else if([profile useServerNativeFormat]) {
         if(!aFormat->redMax || !aFormat->bitsPerPixel) {
             NSLog(@"Server proposes invalid format: redMax = %d, bitsPerPixel = %d, using local format",
                   aFormat->redMax, aFormat->bitsPerPixel);
@@ -121,6 +198,16 @@
     } else {
        	[profile getPixelFormat:aFormat];
         aFormat->bigEndian = [FrameBuffer bigEndian];
+    }
+
+    // macOS screensharingd only supports 16-bit or 32-bit true color pixel formats;
+    // asking for 8-bit causes it to log "Only 16 or 32 bit pixels supported" and close.
+    if ([connection isAppleServer] && aFormat->bitsPerPixel < 16) {
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Clamping %d-bit pixel format to 32-bit for Apple server.",
+                      connection, [connection fileDescriptor], aFormat->bitsPerPixel);
+        [[PrefController sharedController] getLocalPixelFormat:aFormat];
+        aFormat->bigEndian = [FrameBuffer bigEndian];
+        aFormat->trueColour = YES;
     }
 
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBProtocol setPixelFormat: bpp=%d depth=%d bigEndian=%d trueColour=%d redMax=%d greenMax=%d blueMax=%d redShift=%d greenShift=%d blueShift=%d",

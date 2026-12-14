@@ -219,6 +219,22 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 			[cmdlineServer setRemoteProtocol:RemoteProtocolVNC];
 			[cmdlineServer setPort:5900];
 		}
+		else if ([arg isEqualToString:@"--ARD"])
+		{
+			[cmdlineServer setRemoteProtocol:RemoteProtocolARD];
+			[cmdlineServer setPort:5900];
+		}
+		else if ([arg isEqualToString:@"--Curtain"])
+		{
+			[cmdlineServer setArdCurtainEnabled:YES];
+		}
+		else if ([arg isEqualToString:@"--CurtainMessage"])
+		{
+			if (i + 1 >= argCount) [self cmdlineUsage];
+			NSString *msg = [args objectAtIndex:++i];
+			[cmdlineServer setArdCurtainEnabled:YES];
+			[cmdlineServer setArdCurtainMessage:msg];
+		}
 		else if ([arg isEqualToString:@"--Username"])
 		{
 			if (i + 1 >= argCount) [self cmdlineUsage];
@@ -277,6 +293,24 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
                         [cmdlineServer setHostAndPort:arg];
                     }
                 }
+                else if ([arg hasPrefix:@"ard://"])
+                {
+                    NSURL *url = [NSURL URLWithString:arg];
+                    if (url)
+                    {
+                        [cmdlineServer setRemoteProtocol:RemoteProtocolARD];
+                        [cmdlineServer setHost:[url host]];
+                        [cmdlineServer setPort:[url port] ? [[url port] intValue] : 5900];
+                        if ([url user])
+                            [cmdlineServer setUsername:[[url user] stringByRemovingPercentEncoding]];
+                        if ([url password])
+                            [cmdlineServer setPassword:[url password]];
+                    }
+                    else
+                    {
+                        [cmdlineServer setHostAndPort:arg];
+                    }
+                }
                 else if ([arg hasPrefix:@"vnc://"] || [arg hasPrefix:@"rfb://"])
                 {
                     NSURL *url = [NSURL URLWithString:arg];
@@ -321,6 +355,12 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
             }
             if (savedServ && [cmdlineServer useRetina]) {
                 [savedServ setUseRetina:YES];
+            }
+            if (savedServ && [cmdlineServer ardCurtainEnabled] && [savedServ respondsToSelector:@selector(setArdCurtainEnabled:)]) {
+                [savedServ setArdCurtainEnabled:YES];
+                if ([cmdlineServer ardCurtainMessage] && [savedServ respondsToSelector:@selector(setArdCurtainMessage:)]) {
+                    [savedServ setArdCurtainMessage:[cmdlineServer ardCurtainMessage]];
+                }
             }
             CommandLineConnection   *conn;
 
@@ -377,8 +417,11 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 
 - (void)cmdlineUsage
 {
-    fprintf(stderr, "\nUsage: \"Chicken Fork\" [options] [host:port | rdp://... | vnc://...]\n\n");
+    fprintf(stderr, "\nUsage: \"Chicken Fork\" [options] [host:port | ard://... | rdp://... | vnc://...]\n\n");
     fprintf(stderr, "options:\n\n");
+    fprintf(stderr, "--ARD\n");
+    fprintf(stderr, "--Curtain\n");
+    fprintf(stderr, "--CurtainMessage <message>\n");
     fprintf(stderr, "--RDP\n");
     fprintf(stderr, "--VNC\n");
     fprintf(stderr, "--Username <username>\n");
