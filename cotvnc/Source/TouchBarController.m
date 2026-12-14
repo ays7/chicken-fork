@@ -16,10 +16,22 @@ static NSTouchBarCustomizationIdentifier cotvncTouchBarCustomization = @"net.sou
 static NSTouchBarItemIdentifier cotvncTouchBarShowConnections = @"net.sourceforge.chicken.touchbar.showConnections";
 static NSTouchBarItemIdentifier cotvncTouchBarServerScrubber = @"net.sourceforge.chicken.touchbar.serverScrubber";
 
+@interface TouchBarScrubberEntry : NSObject
+@property (nonatomic, copy) NSString *label;
+@property (nonatomic, copy) NSString *title;
+@property (nonatomic, copy, nullable) NSString *serverName;
+@property (nonatomic, weak, nullable) Session *session;
+@end
+
+@implementation TouchBarScrubberEntry
+@end
+
 @interface TouchBarController ()
 {
-    NSTouchBar *mCurrentTouchBar;
-    NSScrubber *mScrubber;
+    NSHashTable<NSTouchBar *> *mTouchBars;
+    NSHashTable<NSScrubber *> *mScrubbers;
+    NSArray<TouchBarScrubberEntry *> *mEntries;
+    BOOL mUpdatePending;
     NSInteger mLastActionIndex;
     NSTimeInterval mLastActionTime;
 }
@@ -41,12 +53,17 @@ static NSTouchBarItemIdentifier cotvncTouchBarServerScrubber = @"net.sourceforge
 {
     self = [super init];
     if (self) {
+        mTouchBars = [NSHashTable weakObjectsHashTable];
+        mScrubbers = [NSHashTable weakObjectsHashTable];
+        mEntries = nil;
+        mUpdatePending = NO;
         mLastActionIndex = -1;
         mLastActionTime = 0;
         NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
         [nc addObserver:self selector:@selector(updateTouchBar) name:NSWindowDidBecomeKeyNotification object:nil];
         [nc addObserver:self selector:@selector(updateTouchBar) name:NSWindowWillCloseNotification object:nil];
         [nc addObserver:self selector:@selector(updateTouchBar) name:cotvncTouchBarNeedsUpdateNotification object:nil];
+        [nc addObserver:self selector:@selector(updateTouchBar) name:ServerListChangeMsg object:nil];
     }
     return self;
 }
@@ -67,21 +84,39 @@ static NSTouchBarItemIdentifier cotvncTouchBarServerScrubber = @"net.sourceforge
     ];
     touchBar.customizationAllowedItemIdentifiers = touchBar.defaultItemIdentifiers;
     
-    mCurrentTouchBar = touchBar;
+    [mTouchBars addObject:touchBar];
     
     return touchBar;
 }
 
 - (void)updateTouchBar
 {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self updateTouchBar];
+        });
+        return;
+    }
+    if (mUpdatePending) {
+        return;
+    }
+    mUpdatePending = YES;
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (self->mScrubber) {
-            [self->mScrubber reloadData];
+        self->mUpdatePending = NO;
+        self->mEntries = [self _buildScrubberEntries];
+        NSArray<NSScrubber *> *scrubbers = [self->mScrubbers allObjects];
+        if ([scrubbers count] > 0) {
+            for (NSScrubber *scrubber in scrubbers) {
+                [scrubber.scrubberLayout invalidateLayout];
+                [scrubber reloadData];
+            }
         }
-        else if (self->mCurrentTouchBar) {
-            NSArray *items = self->mCurrentTouchBar.defaultItemIdentifiers;
-            self->mCurrentTouchBar.defaultItemIdentifiers = @[];
-            self->mCurrentTouchBar.defaultItemIdentifiers = items;
+        else {
+            for (NSTouchBar *touchBar in [self->mTouchBars allObjects]) {
+                NSArray *items = touchBar.defaultItemIdentifiers;
+                touchBar.defaultItemIdentifiers = @[];
+                touchBar.defaultItemIdentifiers = items;
+            }
         }
     });
 }
@@ -142,7 +177,11 @@ static NSTouchBarItemIdentifier cotvncTouchBarServerScrubber = @"net.sourceforge
         
         [scrubber registerClass:[NSScrubberTextItemView class] forItemIdentifier:@"ServerItem"];
         
-        mScrubber = scrubber;
+        if (!mEntries) {
+            mEntries = [self _buildScrubberEntries];
+        }
+        [mScrubbers addObject:scrubber];
+        [self updateTouchBar];
         
         item.view = scrubber;
         return item;
@@ -153,54 +192,59 @@ static NSTouchBarItemIdentifier cotvncTouchBarServerScrubber = @"net.sourceforge
 
 #pragma mark - Scrubber Entries
 
-- (NSArray<NSDictionary *> *)_scrubberEntries
+- (NSArray<TouchBarScrubberEntry *> *)_buildScrubberEntries
 {
-    NSMutableArray<NSDictionary *> *entries = [NSMutableArray array];
-    NSArray<NSString *> *serverNames = [[ServerDataManager sharedInstance] sortedServerNames];
-    NSSet<NSString *> *savedSet = [NSSet setWithArray:serverNames ?: @[]];
-
-    for (NSString *serverName in serverNames) {
-        Session *activeSession = [self activeSessionForServerName:serverName];
-        if (activeSession) {
-            [entries addObject:@{
-                @"title": [NSString stringWithFormat:@"🟢 %@", serverName],
-                @"session": activeSession,
-                @"serverName": serverName
-            }];
-        } else {
-            [entries addObject:@{
-                @"title": [NSString stringWithFormat:@"⚡️ %@", serverName],
-                @"serverName": serverName
-            }];
-        }
-    }
+    NSMutableArray<TouchBarScrubberEntry *> *activeEntries = [NSMutableArray array];
+    NSMutableSet<NSString *> *activeProfileNames = [NSMutableSet set];
 
     for (Session *sess in [[RFBConnectionManager sharedManager] sessions]) {
         if (![sess isConnected]) {
             continue;
         }
         NSString *pName = [sess serverProfileName];
-        if (pName && [savedSet containsObject:pName]) {
-            continue;
+        if (pName && [pName length] > 0) {
+            [activeProfileNames addObject:pName];
         }
         NSString *label = [sess switcherDisplayTitle];
         if (!label || [label length] == 0) {
             label = NSLocalizedString(@"SessionBarFallbackTitle", @"Session");
         }
-        [entries addObject:@{
-            @"title": [NSString stringWithFormat:@"🟢 %@", label],
-            @"session": sess
-        }];
+        TouchBarScrubberEntry *entry = [[TouchBarScrubberEntry alloc] init];
+        entry.label = label;
+        entry.title = [NSString stringWithFormat:@"🟢 %@", label];
+        entry.session = sess;
+        [activeEntries addObject:entry];
     }
 
-    return entries;
+    [activeEntries sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(TouchBarScrubberEntry *a, TouchBarScrubberEntry *b) {
+        return [a.label caseInsensitiveCompare:b.label];
+    }];
+
+    NSMutableArray<TouchBarScrubberEntry *> *entries = [NSMutableArray arrayWithArray:activeEntries];
+
+    NSArray<NSString *> *serverNames = [[ServerDataManager sharedInstance] sortedServerNames];
+    for (NSString *serverName in serverNames) {
+        if ([activeProfileNames containsObject:serverName]) {
+            continue;
+        }
+        TouchBarScrubberEntry *entry = [[TouchBarScrubberEntry alloc] init];
+        entry.label = serverName;
+        entry.title = [NSString stringWithFormat:@"⚡️ %@", serverName];
+        entry.serverName = serverName;
+        [entries addObject:entry];
+    }
+
+    return [entries copy];
 }
 
 #pragma mark - NSScrubberDataSource
 
 - (NSInteger)numberOfItemsForScrubber:(NSScrubber *)scrubber
 {
-    return (NSInteger)[[self _scrubberEntries] count];
+    if (!mEntries) {
+        mEntries = [self _buildScrubberEntries];
+    }
+    return (NSInteger)[mEntries count];
 }
 
 - (NSScrubberItemView *)scrubber:(NSScrubber *)scrubber viewForItemAtIndex:(NSInteger)index
@@ -211,9 +255,9 @@ static NSTouchBarItemIdentifier cotvncTouchBarServerScrubber = @"net.sourceforge
         itemView.identifier = @"ServerItem";
     }
     
-    NSArray<NSDictionary *> *entries = [self _scrubberEntries];
+    NSArray<TouchBarScrubberEntry *> *entries = mEntries;
     if (index >= 0 && index < (NSInteger)[entries count]) {
-        itemView.textField.stringValue = entries[index][@"title"];
+        itemView.textField.stringValue = entries[index].title ?: @"";
     } else {
         itemView.textField.stringValue = @"";
     }
@@ -225,12 +269,12 @@ static NSTouchBarItemIdentifier cotvncTouchBarServerScrubber = @"net.sourceforge
 
 - (NSSize)scrubber:(NSScrubber *)scrubber layout:(NSScrubberFlowLayout *)layout sizeForItemAtIndex:(NSInteger)index
 {
-    NSArray<NSDictionary *> *entries = [self _scrubberEntries];
+    NSArray<TouchBarScrubberEntry *> *entries = mEntries;
     if (index < 0 || index >= (NSInteger)[entries count]) {
         return NSMakeSize(80.0, 30.0);
     }
     
-    NSString *title = entries[index][@"title"];
+    NSString *title = entries[index].title ?: @"";
     NSDictionary *attributes = @{ NSFontAttributeName: [NSFont systemFontOfSize:15.0] };
     NSSize textSize = [title sizeWithAttributes:attributes];
     CGFloat width = ceil(textSize.width) + 32.0;
@@ -257,14 +301,25 @@ static NSTouchBarItemIdentifier cotvncTouchBarServerScrubber = @"net.sourceforge
     mLastActionIndex = index;
     mLastActionTime = now;
     
-    NSArray<NSDictionary *> *entries = [self _scrubberEntries];
+    NSArray<TouchBarScrubberEntry *> *entries = mEntries;
     if (index >= 0 && index < (NSInteger)[entries count]) {
-        NSDictionary *entry = entries[index];
-        Session *sess = entry[@"session"];
+        TouchBarScrubberEntry *entry = entries[index];
+        Session *sess = entry.session;
         if (sess) {
-            [[RFBConnectionManager sharedManager] activateSession:sess];
-        } else if (entry[@"serverName"]) {
-            [[RFBConnectionManager sharedManager] connectToSavedServerByName:entry[@"serverName"]];
+            if ([sess isConnected]) {
+                [[RFBConnectionManager sharedManager] activateSession:sess];
+            } else {
+                [self updateTouchBar];
+            }
+        } else if (entry.serverName) {
+            NSString *serverName = entry.serverName;
+            if ([[ServerDataManager sharedInstance] getServerWithName:serverName]) {
+                [[RFBConnectionManager sharedManager] connectToSavedServerByName:serverName];
+            } else {
+                [self updateTouchBar];
+            }
+        } else {
+            [self updateTouchBar];
         }
     }
 }

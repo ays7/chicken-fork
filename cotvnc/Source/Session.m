@@ -365,6 +365,10 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     [self _stopPasteboardPollTimer];
     [self _detachAllFullScreenBars];
     [self hideCompanionWindows];
+    [rfbView setDelegate:nil];
+    [rfbView setFrameBuffer:nil];
+    [connection closeConnection];
+    connection = nil;
     [sshTunnel close];
     sshTunnel = nil;
     [[RFBConnectionManager sharedManager] removeConnection:self];

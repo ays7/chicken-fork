@@ -1062,6 +1062,18 @@ static const NSTimeInterval kAutoCollapseDelay = 4.0;
         }
     }
 
+    [connectedSessions sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(Session *a, Session *b) {
+        NSString *la = [a switcherDisplayTitle];
+        if (!la || [la length] == 0) {
+            la = @"Session";
+        }
+        NSString *lb = [b switcherDisplayTitle];
+        if (!lb || [lb length] == 0) {
+            lb = @"Session";
+        }
+        return [la caseInsensitiveCompare:lb];
+    }];
+
     const CGFloat itemSpacing = 6.0;
     const CGFloat verticalPillWidth = kBarVerticalExpandedWidth - 16.0;
     CGFloat pos = 0.0;

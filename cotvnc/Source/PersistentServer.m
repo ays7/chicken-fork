@@ -188,6 +188,12 @@
 	}
 
     [self setRememberPassword:rememberPassword];
+
+    ServerDataManager *manager = [ServerDataManager sharedInstance];
+    if ([manager getServerWithName:_name] == self) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:ServerListChangeMsg
+                                                            object:manager];
+    }
 }
 - (void)setPassword: (NSString*)password
 {
