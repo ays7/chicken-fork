@@ -1356,7 +1356,7 @@ enum {
     return [[ProfileDataManager sharedInstance] defaultProfile];
 }
 - (EventFilter *)eventFilter { return _eventFilter; }
-- (BOOL)viewOnly { return [server_ viewOnly]; }
+- (BOOL)viewOnly { return NO; }
 
 - (Session *)session
 {

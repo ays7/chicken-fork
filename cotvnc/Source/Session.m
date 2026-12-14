@@ -219,6 +219,9 @@ enum {
 
 - (BOOL)viewOnly
 {
+    if ([server_ remoteProtocol] == RemoteProtocolRDP) {
+        return NO;
+    }
     return [server_ viewOnly];
 }
 
