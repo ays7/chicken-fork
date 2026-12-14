@@ -25,7 +25,7 @@ Instead, please report vulnerabilities using either of the following private cha
 
 1. **GitHub Private Vulnerability Reporting (Recommended)**:
    Submit an advisory report through GitHub's private vulnerability portal:  
-   👉 [New Security Advisory](https://github.com/ays7/chicken/security/advisories/new)
+   👉 [New Security Advisory](https://github.com/ays7/chicken-fork/security/advisories/new)
 
 2. **Direct Email**:
    Send an email to: **`chickenfork77@gmail.com`**  
@@ -69,4 +69,4 @@ Chicken Fork is an open-source macOS VNC and RDP remote desktop client. Areas wi
 
 - **RDP Connections**: Always ensure Network Level Authentication (NLA) or TLS security is enabled (`FreeRDP_NlaSecurity` / `FreeRDP_TlsSecurity`), and verify server certificates.
 - **VNC Connections**: Standard VNC traffic is unencrypted by default. Always enable the built-in **SSH Tunnel** feature in Chicken Fork when connecting to VNC servers across untrusted networks or the public internet.
-- **Downloads & Integrity**: Download official releases exclusively from the [GitHub Releases](https://github.com/ays7/chicken/releases) page and verify SHA-256 checksums when provided.
+- **Downloads & Integrity**: Download official releases exclusively from the [GitHub Releases](https://github.com/ays7/chicken-fork/releases) page and verify SHA-256 checksums when provided.

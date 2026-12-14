@@ -60,8 +60,8 @@ Chicken Fork has undergone significant modernization to enhance stability, displ
 ### Build Instructions
 1. Clone the repository:
    ```bash
-   git clone https://github.com/ays7/chicken.git
-   cd chicken
+   git clone https://github.com/ays7/chicken-fork.git
+   cd chicken-fork
    ```
 2. Open the Xcode project:
    ```bash
