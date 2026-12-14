@@ -112,7 +112,9 @@ ConnectionWaiterDelegate>
 - (void)resize:(NSSize)size;
 
 - (void)paste:(id)sender;
+- (void)endSession;
 - (void)terminateConnection:(NSString*)aReason;
+- (void)terminateConnectionWithoutAutoReconnect:(NSString*)aReason;
 - (void)terminateConnectionWithoutReconnect:(NSString*)aReason;
 - (void)authenticationFailed:(NSString *)aReason;
 - (BOOL)promptForRDPCredentialsWithTitle:(NSString *)title

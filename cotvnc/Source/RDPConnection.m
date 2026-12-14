@@ -436,6 +436,7 @@ enum {
     freerdp_settings_set_bool(settings, FreeRDP_AudioCapture, FALSE);
     freerdp_settings_set_bool(settings, FreeRDP_NetworkAutoDetect, TRUE);
     freerdp_settings_set_bool(settings, FreeRDP_SupportHeartbeatPdu, TRUE);
+    freerdp_settings_set_bool(settings, FreeRDP_SupportErrorInfoPdu, TRUE);
     freerdp_settings_set_bool(settings, FreeRDP_SupportMultitransport, FALSE);
 
     // Security negotiation
@@ -612,6 +613,109 @@ enum {
     }
 }
 
++ (RDPDisconnectDisposition)disconnectDispositionForErrorInfo:(uint32_t)errInfo
+                                                    lastError:(uint32_t)lastError
+                                              eventLoopFailed:(BOOL)eventLoopFailed
+                                              shallDisconnect:(BOOL)shallDisconnect
+                                                       reason:(NSString **)outReason
+{
+    if (outReason)
+        *outReason = nil;
+
+    uint32_t effectiveErrInfo = errInfo;
+    if ((effectiveErrInfo == ERRINFO_SUCCESS || effectiveErrInfo == ERRINFO_NONE) &&
+        GET_FREERDP_ERROR_CLASS(lastError) == FREERDP_ERROR_ERRINFO_CLASS)
+    {
+        effectiveErrInfo = GET_FREERDP_ERROR_TYPE(lastError);
+    }
+
+    switch (effectiveErrInfo)
+    {
+        case ERRINFO_LOGOFF_BY_USER:
+        case ERRINFO_RPC_INITIATED_DISCONNECT_BY_USER:
+            return RDPDisconnectDispositionCleanClose;
+
+        case ERRINFO_RPC_INITIATED_DISCONNECT:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectAdminDisconnect", nil);
+            return RDPDisconnectDispositionNotifyManualReconnect;
+
+        case ERRINFO_RPC_INITIATED_LOGOFF:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectAdminLogoff", nil);
+            return RDPDisconnectDispositionNotifyManualReconnect;
+
+        case ERRINFO_IDLE_TIMEOUT:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectIdleTimeout", nil);
+            return RDPDisconnectDispositionNotifyManualReconnect;
+
+        case ERRINFO_LOGON_TIMEOUT:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectLogonTimeout", nil);
+            return RDPDisconnectDispositionNotifyManualReconnect;
+
+        case ERRINFO_DISCONNECTED_BY_OTHER_CONNECTION:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectOtherConnection", nil);
+            return RDPDisconnectDispositionNotifyManualReconnect;
+
+        case ERRINFO_SERVER_DENIED_CONNECTION:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectDenied", nil);
+            return RDPDisconnectDispositionNotifyNoReconnect;
+
+        case ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectInsufficientPrivileges", nil);
+            return RDPDisconnectDispositionNotifyNoReconnect;
+
+        case ERRINFO_SERVER_FRESH_CREDENTIALS_REQUIRED:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectFreshCredentials", nil);
+            return RDPDisconnectDispositionNotifyNoReconnect;
+
+        case ERRINFO_LICENSE_INTERNAL:
+        case ERRINFO_LICENSE_NO_LICENSE_SERVER:
+        case ERRINFO_LICENSE_NO_LICENSE:
+        case ERRINFO_LICENSE_BAD_CLIENT_MSG:
+        case ERRINFO_LICENSE_HWID_DOESNT_MATCH_LICENSE:
+        case ERRINFO_LICENSE_BAD_CLIENT_LICENSE:
+        case ERRINFO_LICENSE_CANT_FINISH_PROTOCOL:
+        case ERRINFO_LICENSE_CLIENT_ENDED_PROTOCOL:
+        case ERRINFO_LICENSE_BAD_CLIENT_ENCRYPTION:
+        case ERRINFO_LICENSE_CANT_UPGRADE_LICENSE:
+        case ERRINFO_LICENSE_NO_REMOTE_CONNECTIONS:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectLicensingError", nil);
+            return RDPDisconnectDispositionNotifyNoReconnect;
+
+        default:
+            break;
+    }
+
+    if ((effectiveErrInfo == ERRINFO_SUCCESS || effectiveErrInfo == ERRINFO_NONE) &&
+        lastError == FREERDP_ERROR_SUCCESS &&
+        !eventLoopFailed &&
+        shallDisconnect)
+    {
+        return RDPDisconnectDispositionCleanClose;
+    }
+
+    if (outReason)
+    {
+        if (lastError != FREERDP_ERROR_SUCCESS && lastError != FREERDP_ERROR_NONE)
+        {
+            const char *errStr = freerdp_get_last_error_string(lastError);
+            if (errStr && errStr[0] != '\0')
+                *outReason = [NSString stringWithUTF8String:errStr];
+        }
+        if (!*outReason)
+            *outReason = NSLocalizedString(@"Connection closed", nil);
+    }
+    return RDPDisconnectDispositionReconnectable;
+}
+
 - (void)threadMain:(id)arg
 {
     @autoreleasepool {
@@ -662,17 +766,24 @@ enum {
         isConnected = YES;
         [self syncKeyboardLockState];
 
+        BOOL eventLoopFailed = NO;
         HANDLE handles[64];
         while (!shouldStop && !freerdp_shall_disconnect_context(ctx))
         {
             DWORD count = freerdp_get_event_handles(ctx, handles, 60);
             if (count == 0)
+            {
+                eventLoopFailed = YES;
                 break;
+            }
             handles[count++] = stopEvent;
 
             DWORD waitRes = WaitForMultipleObjects(count, handles, FALSE, 100);
             if (waitRes == WAIT_FAILED)
+            {
+                eventLoopFailed = YES;
                 break;
+            }
 
             if (shouldStop)
                 break;
@@ -686,14 +797,55 @@ enum {
                 UINT32 err = freerdp_get_last_error(ctx);
                 NSLog(@"[RDPConnection] freerdp_check_event_handles failed (last error 0x%08X: %s), exiting loop",
                       err, freerdp_get_last_error_string(err));
+                eventLoopFailed = YES;
                 break;
             }
         }
 
-        NSLog(@"[RDPConnection] Worker thread: loop exited, disconnecting...");
+        BOOL localStop = shouldStop;
+        BOOL shallDisconnect = freerdp_shall_disconnect_context(ctx);
+        UINT32 errInfo = freerdp_error_info(inst);
+        UINT32 lastErr = freerdp_get_last_error(ctx);
+        const char *lastErrName = freerdp_get_last_error_name(lastErr);
+        NSLog(@"[RDPConnection] Worker thread: loop exited (localStop=%d shallDisconnect=%d eventLoopFailed=%d errInfo=0x%08X lastErr=0x%08X [%s]), disconnecting...",
+              localStop, shallDisconnect, eventLoopFailed, errInfo, lastErr,
+              lastErrName ? lastErrName : "none");
         freerdp_disconnect(inst);
         isConnected = NO;
-        [self performSelectorOnMainThread:@selector(notifyDisconnected:) withObject:nil waitUntilDone:NO];
+
+        if (localStop)
+            return;
+
+        NSString *disconnectReason = nil;
+        RDPDisconnectDisposition disposition =
+            [RDPConnection disconnectDispositionForErrorInfo:errInfo
+                                                   lastError:lastErr
+                                             eventLoopFailed:eventLoopFailed
+                                             shallDisconnect:shallDisconnect
+                                                      reason:&disconnectReason];
+        switch (disposition)
+        {
+            case RDPDisconnectDispositionCleanClose:
+                [self performSelectorOnMainThread:@selector(notifyDisconnectedCleanly)
+                                       withObject:nil
+                                    waitUntilDone:NO];
+                break;
+            case RDPDisconnectDispositionNotifyManualReconnect:
+                [self performSelectorOnMainThread:@selector(notifyDisconnectedWithoutAutoReconnect:)
+                                       withObject:disconnectReason
+                                    waitUntilDone:NO];
+                break;
+            case RDPDisconnectDispositionNotifyNoReconnect:
+                [self performSelectorOnMainThread:@selector(notifyDisconnectedWithoutReconnect:)
+                                       withObject:disconnectReason
+                                    waitUntilDone:NO];
+                break;
+            case RDPDisconnectDispositionReconnectable:
+                [self performSelectorOnMainThread:@selector(notifyDisconnected:)
+                                       withObject:disconnectReason
+                                    waitUntilDone:NO];
+                break;
+        }
     }
 }
 
@@ -847,7 +999,34 @@ enum {
     NSLog(@"[RDPConnection] notifyDisconnected: %@", reason);
     if (session)
     {
-        [session terminateConnection:reason ? reason : @"Connection closed"];
+        [session terminateConnection:reason ? reason : NSLocalizedString(@"Connection closed", nil)];
+    }
+}
+
+- (void)notifyDisconnectedCleanly
+{
+    NSLog(@"[RDPConnection] notifyDisconnectedCleanly: closing session without reconnect");
+    if (session)
+    {
+        [session endSession];
+    }
+}
+
+- (void)notifyDisconnectedWithoutAutoReconnect:(NSString *)reason
+{
+    NSLog(@"[RDPConnection] notifyDisconnectedWithoutAutoReconnect: %@", reason);
+    if (session)
+    {
+        [session terminateConnectionWithoutAutoReconnect:reason ? reason : NSLocalizedString(@"Connection closed", nil)];
+    }
+}
+
+- (void)notifyDisconnectedWithoutReconnect:(NSString *)reason
+{
+    NSLog(@"[RDPConnection] notifyDisconnectedWithoutReconnect: %@", reason);
+    if (session)
+    {
+        [session terminateConnectionWithoutReconnect:reason ? reason : NSLocalizedString(@"Connection closed", nil)];
     }
 }
 

@@ -362,6 +362,9 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
 - (void)endSession
 {
+    if (window) {
+        [self saveCurrentWindowFrame];
+    }
     [self _stopPasteboardPollTimer];
     [self _detachAllFullScreenBars];
     [self hideCompanionWindows];
@@ -377,15 +380,22 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 /* Some kind of connection failure. Decide whether to try to reconnect. */
 - (void)terminateConnection:(NSString*)aReason
 {
-    [self terminateConnection:aReason allowReconnect:YES];
+    [self terminateConnection:aReason allowAutoReconnect:YES allowManualReconnect:YES];
+}
+
+- (void)terminateConnectionWithoutAutoReconnect:(NSString*)aReason
+{
+    [self terminateConnection:aReason allowAutoReconnect:NO allowManualReconnect:YES];
 }
 
 - (void)terminateConnectionWithoutReconnect:(NSString*)aReason
 {
-    [self terminateConnection:aReason allowReconnect:NO];
+    [self terminateConnection:aReason allowAutoReconnect:NO allowManualReconnect:NO];
 }
 
-- (void)terminateConnection:(NSString*)aReason allowReconnect:(BOOL)allowReconnect
+- (void)terminateConnection:(NSString*)aReason
+         allowAutoReconnect:(BOOL)allowAutoReconnect
+       allowManualReconnect:(BOOL)allowManualReconnect
 {
     if (!connection)
         return;
@@ -394,7 +404,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
     if ([passwordSheet isVisible]) {
         /* User is in middle of entering password. */
-        if (allowReconnect && [server_ doYouSupport:CONNECT]) {
+        if (allowManualReconnect && [server_ doYouSupport:CONNECT]) {
             NSLog(@"Will reconnect to server when password entered. Reason for disconnect was: %@", aReason);
             return;
         } else {
@@ -413,10 +423,12 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     } else {
         if(aReason) {
             NSTimeInterval timeout = [[PrefController sharedController] intervalBeforeReconnect];
-            BOOL supportReconnect = allowReconnect && [server_ doYouSupport:CONNECT];
+            BOOL canConnect = [server_ doYouSupport:CONNECT];
+            BOOL supportAutoReconnect = allowAutoReconnect && canConnect;
+            BOOL supportManualReconnect = allowManualReconnect && canConnect;
 
             [_reconnectReason setStringValue:aReason];
-			if (supportReconnect
+			if (supportAutoReconnect
                     && -[_connectionStartDate timeIntervalSinceNow] > timeout) {
                 NSLog(@"Automatically reconnecting to server.  The connection was closed because: \"%@\".", aReason);
 				// begin reconnect
@@ -431,7 +443,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 				[alert setMessageText:header];
 				[alert setInformativeText:aReason];
 				[alert addButtonWithTitle:okayButton];
-				if (supportReconnect) {
+				if (supportManualReconnect) {
 					[alert addButtonWithTitle:reconnectButton];
 				}
 				if ([window isVisible]) {

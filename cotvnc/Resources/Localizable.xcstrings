@@ -889,6 +889,40 @@
         }
       }
     },
+    "Connection closed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection closed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion fermée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connessione chiusa"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続が閉じられました"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "З'єднання закрито"
+          }
+        }
+      }
+    },
     "ConnectionShortcutBlankPlaceholder" : {
       "localizations" : {
         "en" : {
@@ -4409,6 +4443,312 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "VNC — Класичний RFB"
+          }
+        }
+      }
+    },
+    "RDPDisconnectAdminDisconnect" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Remote Desktop session was ended by an administrator."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre session Bureau à distance a été interrompue par un administrateur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sessione Desktop remoto è stata terminata da un amministratore."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートデスクトップセッションは管理者によって終了されました。"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш сеанс віддаленого робочого столу завершив адміністратор."
+          }
+        }
+      }
+    },
+    "RDPDisconnectAdminLogoff" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Remote Desktop session was logged off by an administrator."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre session Bureau à distance a été déconnectée par un administrateur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sessione Desktop remoto è stata disconnessa da un amministratore."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートデスクトップセッションは管理者によってサインアウトされました。"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адміністратор завершив вихід із вашого сеансу віддаленого робочого столу."
+          }
+        }
+      }
+    },
+    "RDPDisconnectDenied" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The remote computer denied the connection."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'ordinateur distant a refusé la connexion."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il computer remoto ha rifiutato la connessione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートコンピュータによって接続が拒否されました。"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Віддалений комп'ютер відхилив підключення."
+          }
+        }
+      }
+    },
+    "RDPDisconnectFreshCredentials" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The remote computer requires fresh credentials to connect."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'ordinateur distant exige de nouveaux identifiants pour se connecter."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il computer remoto richiede nuove credenziali per la connessione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートコンピュータに接続するには新しい資格情報が必要です。"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Віддалений комп'ютер вимагає повторного введення облікових даних для підключення."
+          }
+        }
+      }
+    },
+    "RDPDisconnectIdleTimeout" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Remote Desktop session ended because the idle time limit was reached."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre session Bureau à distance s'est terminée car le délai d'inactivité a été dépassé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sessione Desktop remoto è terminata perché è stato raggiunto il limite di inattività."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アイドル時間の制限に達したため、リモートデスクトップセッションが終了しました。"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш сеанс віддаленого робочого столу завершено через перевищення ліміту часу бездіяльності."
+          }
+        }
+      }
+    },
+    "RDPDisconnectInsufficientPrivileges" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You do not have sufficient privileges to connect to this remote computer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous ne disposez pas de privilèges suffisants pour vous connecter à cet ordinateur distant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non disponi di privilegi sufficienti per connetterti a questo computer remoto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリモートコンピュータに接続するための十分な権限がありません。"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У вас недостатньо прав для підключення до цього віддаленого комп'ютера."
+          }
+        }
+      }
+    },
+    "RDPDisconnectLicensingError" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Remote Desktop session ended due to a licensing error on the remote computer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre session Bureau à distance s'est terminée en raison d'une erreur de licence sur l'ordinateur distant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sessione Desktop remoto è terminata a causa di un errore di licenza sul computer remoto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートコンピュータのライセンスエラーにより、リモートデスクトップセッションが終了しました。"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш сеанс віддаленого робочого столу завершено через помилку ліцензування на віддаленому комп'ютері."
+          }
+        }
+      }
+    },
+    "RDPDisconnectLogonTimeout" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Remote Desktop session ended because the active session time limit was reached."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre session Bureau à distance s'est terminée car la durée maximale de session a été atteinte."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sessione Desktop remoto è terminata perché è stato raggiunto il limite di tempo della sessione attiva."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アクティブセッションの時間制限に達したため、リモートデスクトップセッションが終了しました。"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш сеанс віддаленого робочого столу завершено через досягнення ліміту тривалості активного сеансу."
+          }
+        }
+      }
+    },
+    "RDPDisconnectOtherConnection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Remote Desktop session ended because another user connected to the remote computer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre session Bureau à distance s'est terminée car un autre utilisateur s'est connecté à l'ordinateur distant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sessione Desktop remoto è terminata perché un altro utente si è connesso al computer remoto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のユーザがリモートコンピュータに接続したため、リモートデスクトップセッションが終了しました。"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш сеанс віддаленого робочого столу завершено, оскільки до віддаленого комп'ютера підключився інший користувач."
           }
         }
       }
