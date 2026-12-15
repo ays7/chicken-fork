@@ -115,8 +115,6 @@ typedef NS_ENUM(NSInteger, ARDQualityMode) {
 - (void)setArdCurtainEnabled:(BOOL)enabled;
 - (NSString *)ardCurtainMessage;
 - (void)setArdCurtainMessage:(NSString *)message;
-- (int)ardScaleMode;
-- (void)setArdScaleMode:(int)scaleMode;
 - (int)ardQualityMode;
 - (void)setArdQualityMode:(int)qualityMode;
 

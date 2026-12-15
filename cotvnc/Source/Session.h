@@ -30,6 +30,7 @@
 typedef NS_ENUM(NSInteger, SessionScaleMode) {
     SessionScaleModeFitToWindow = 0,
     SessionScaleModeActualSize = 1,
+    SessionScaleModeNativePixels = 2,
 };
 
 @interface Session : NSObject <
@@ -139,6 +140,7 @@ ConnectionWaiterDelegate>
 - (IBAction)requestFrameBufferUpdate:(id)sender;
 - (IBAction)setScaleFitToWindow:(id)sender;
 - (IBAction)setScaleActualSize:(id)sender;
+- (IBAction)setScaleNativePixels:(id)sender;
 - (IBAction)toggleArdCurtain:(id)sender;
 - (IBAction)openArdCurtainMessagePanel:(id)sender;
 

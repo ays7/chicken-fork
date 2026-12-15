@@ -449,11 +449,12 @@ typedef int NSInteger;
     NSInteger       numRects = 0;
     NSInteger       i;
 
-    /* We always draw the framebuffer at scale. However, on a "Retina" display,
-     * there are 4 pixels for each point. By default, the OS will interpolate
-     * for us, but we don't want that. We want to draw "large" pixels. */
+    /* Use crisp nearest sampling when 1 framebuffer pixel maps to 1 local
+     * physical pixel; use high-quality interpolation whenever scaling is active. */
+    CGFloat localBacking = (self.window && self.window.backingScaleFactor > 0.0) ? self.window.backingScaleFactor : 1.0;
+    BOOL exactPixelMatch = fabs([self _effectiveDisplayScale] - localBacking) < 0.01;
     [[NSGraphicsContext currentContext]
-        setImageInterpolation:([self _effectiveDisplayScale] != 1.0) ? NSImageInterpolationHigh : NSImageInterpolationNone];
+        setImageInterpolation:exactPixelMatch ? NSImageInterpolationNone : NSImageInterpolationHigh];
 
     if (drawTint)
         [tint setFill];

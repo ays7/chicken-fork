@@ -32,7 +32,7 @@ Chicken Fork has undergone significant modernization to enhance stability, displ
 ## 🌟 Key Features
 
 * **Lightweight & Native Cocoa UI**: Built specifically for macOS, using native Cocoa controls with dedicated **ARD** (for Macs), **RDP** (for Windows & Linux), and **VNC** connection panels and contextual hover tooltips.
-* **Apple Remote Desktop (ARD) & Curtain Mode**: Native `RFB 003.889` Mac-to-Mac connections with DHX/AES authentication, Curtain Mode (blank and lock the remote Mac's physical display with an optional lock-screen message), pre-connect Fit/1:1 scaling, `ard://` URLs, and Bonjour ARD discovery.
+* **Apple Remote Desktop (ARD) & Curtain Mode**: Native `RFB 003.889` Mac-to-Mac connections with DHX/AES authentication, Curtain Mode (blank and lock the remote Mac's physical display with an optional lock-screen message), automatic Retina (`2×`) **Fit / 1:1 / Pixels** scaling with linear-light Lanczos-2 Metal GPU filtering, `ard://` URLs, and Bonjour ARD discovery.
 * **Per-Server Quality Presets (ARD & VNC)**: Quickly choose **Use Profile**, **High (32-bit)**, **Balanced**, or **Fast (16-bit)** per server directly beneath **Profile** in the Connection Window.
 * **Secure SSH Tunneling**: Easily establish secure connections to remote hosts through built-in SSH tunneling.
 * **Fullscreen Mode**: Supports native macOS fullscreen mode for immersive remote management.

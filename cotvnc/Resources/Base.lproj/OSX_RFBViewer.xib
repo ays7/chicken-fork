@@ -130,10 +130,16 @@
                                     <action selector="setScaleFitToWindow:" target="-1" id="scale-act-fit"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="Actual Size (1:1)" id="scale-1to1-1">
+                            <menuItem title="Logical 1:1" id="scale-1to1-1">
                                 <modifierMask key="keyEquivalentModifierMask"/>
                                 <connections>
                                     <action selector="setScaleActualSize:" target="-1" id="scale-act-1to1"/>
+                                </connections>
+                            </menuItem>
+                            <menuItem title="Native Pixels" id="scale-pixels-1">
+                                <modifierMask key="keyEquivalentModifierMask"/>
+                                <connections>
+                                    <action selector="setScaleNativePixels:" target="-1" id="scale-act-pixels"/>
                                 </connections>
                             </menuItem>
                             <menuItem isSeparatorItem="YES" id="ard-curt-sep-1"/>

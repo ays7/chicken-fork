@@ -60,7 +60,6 @@
 
         _ardCurtainEnabled = NO;
         _ardCurtainMessage = nil;
-        _ardScaleMode = 0;
         _ardQualityMode = ARDQualityModeProfile;
 
         _viewOnly = NO;
@@ -514,16 +513,6 @@
     }
 }
 
-- (int)ardScaleMode
-{
-    return _ardScaleMode;
-}
-
-- (void)setArdScaleMode:(int)scaleMode
-{
-    _ardScaleMode = (scaleMode == 1) ? 1 : 0;
-}
-
 - (int)ardQualityMode
 {
     return _ardQualityMode;
@@ -597,11 +586,6 @@
         [self setArdCurtainMessage:[server ardCurtainMessage]];
     } else {
         _ardCurtainMessage = nil;
-    }
-    if ([server respondsToSelector:@selector(ardScaleMode)]) {
-        [self setArdScaleMode:[server ardScaleMode]];
-    } else {
-        _ardScaleMode = 0;
     }
     if ([server respondsToSelector:@selector(ardQualityMode)]) {
         [self setArdQualityMode:[server ardQualityMode]];

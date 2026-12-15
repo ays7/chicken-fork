@@ -43,6 +43,7 @@
 	BOOL mDisplayGroups;
 	BOOL mRunningFromCommandLine;
 	BOOL mLaunchedByURL;
+	BOOL _isTerminating;
 	NSArray* mOrderedServerNames;
 
     ConnectionWaiter    *connectionWaiter;

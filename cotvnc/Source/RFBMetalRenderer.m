@@ -10,8 +10,11 @@ typedef struct {
     simd_float2 uvOrigin;
     simd_float2 uvSize;
     simd_float2 textureSize;
+    simd_float2 texelsPerPixel;
     uint32_t pixelFormat;
-    uint32_t _padding;
+    uint32_t mipLevelCount;
+    uint32_t _padding0;
+    uint32_t _padding1;
     simd_float4 tintColor;
 } RFBUniforms;
 
@@ -67,8 +70,11 @@ static NSString *const kRFBMetalShaderSource = @
 "    float2 uvOrigin;\n"
 "    float2 uvSize;\n"
 "    float2 textureSize;\n"
+"    float2 texelsPerPixel;\n"
 "    uint pixelFormat;\n"
-"    uint _padding;\n"
+"    uint mipLevelCount;\n"
+"    uint _padding0;\n"
+"    uint _padding1;\n"
 "    float4 tintColor;\n"
 "};\n"
 "\n"
@@ -106,6 +112,43 @@ static NSString *const kRFBMetalShaderSource = @
 "    return out;\n"
 "}\n"
 "\n"
+"static inline float3 extractFloatRGB(float4 s, uint pixelFormat)\n"
+"{\n"
+"    if (pixelFormat == kPixelFormatXBGR8888) {\n"
+"        return s.abg;\n"
+"    } else if (pixelFormat == kPixelFormatGray8) {\n"
+"        return s.rrr;\n"
+"    }\n"
+"    return s.rgb;\n"
+"}\n"
+"\n"
+"static inline float3 srgbToLinear(float3 c)\n"
+"{\n"
+"    c = clamp(c, 0.0, 1.0);\n"
+"    return select(pow((c + 0.055) / 1.055, float3(2.4)), c / 12.92, c <= 0.04045);\n"
+"}\n"
+"\n"
+"static inline float3 linearToSrgb(float3 c)\n"
+"{\n"
+"    c = clamp(c, 0.0, 1.0);\n"
+"    return select(1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, c * 12.92, c <= 0.0031308);\n"
+"}\n"
+"\n"
+"static inline float lanczos2(float x)\n"
+"{\n"
+"    float ax = abs(x);\n"
+"    if (ax < 1e-5) {\n"
+"        return 1.0;\n"
+"    }\n"
+"    if (ax >= 2.0) {\n"
+"        return 0.0;\n"
+"    }\n"
+"    const float kPi = 3.14159265358979323846;\n"
+"    float pix = kPi * ax;\n"
+"    float pixHalf = 0.5 * pix;\n"
+"    return (sin(pix) / pix) * (sin(pixHalf) / pixHalf);\n"
+"}\n"
+"\n"
 "static inline float4 applyTint(float3 rgb, float4 tintColor)\n"
 "{\n"
 "    float3 blended = mix(rgb, tintColor.rgb, tintColor.a);\n"
@@ -116,20 +159,72 @@ static NSString *const kRFBMetalShaderSource = @
 "                                 constant RFBUniforms &uniforms [[buffer(0)]],\n"
 "                                 texture2d<float> tex [[texture(0)]])\n"
 "{\n"
-"    constexpr sampler nearestSampler(coord::normalized,\n"
-"                                     address::clamp_to_edge,\n"
-"                                     filter::nearest);\n"
-"    float4 sample = tex.sample(nearestSampler, in.texCoord);\n"
-"\n"
-"    float3 rgb;\n"
-"    if (uniforms.pixelFormat == kPixelFormatXBGR8888) {\n"
-"        rgb = sample.abg;\n"
-"    } else if (uniforms.pixelFormat == kPixelFormatGray8) {\n"
-"        rgb = sample.rrr;\n"
-"    } else {\n"
-"        rgb = sample.rgb;\n"
+"    if (abs(uniforms.texelsPerPixel.x - 1.0) < 0.01 &&\n"
+"        abs(uniforms.texelsPerPixel.y - 1.0) < 0.01) {\n"
+"        constexpr sampler nearestSampler(coord::normalized,\n"
+"                                         address::clamp_to_edge,\n"
+"                                         filter::nearest,\n"
+"                                         mip_filter::none);\n"
+"        float4 s = tex.sample(nearestSampler, in.texCoord);\n"
+"        return applyTint(extractFloatRGB(s, uniforms.pixelFormat), uniforms.tintColor);\n"
 "    }\n"
 "\n"
+"    float maxScale = max(uniforms.texelsPerPixel.x, uniforms.texelsPerPixel.y);\n"
+"    uint lod = 0u;\n"
+"    if (uniforms.mipLevelCount > 1u && maxScale > 2.05) {\n"
+"        uint desiredLod = uint(floor(log2(maxScale) - 1.0));\n"
+"        lod = min(desiredLod, uniforms.mipLevelCount - 1u);\n"
+"    }\n"
+"\n"
+"    int mipW = int(tex.get_width(lod));\n"
+"    int mipH = int(tex.get_height(lod));\n"
+"    float2 mipSize = float2(float(mipW), float(mipH));\n"
+"    float2 mipRatio = uniforms.textureSize / mipSize;\n"
+"    float2 localScale = uniforms.texelsPerPixel / mipRatio;\n"
+"    float2 filterScale = max(localScale, float2(1.0));\n"
+"    float2 invFilterScale = 1.0 / filterScale;\n"
+"\n"
+"    float2 pos = in.texCoord * mipSize - 0.5;\n"
+"    int2 center = int2(floor(pos));\n"
+"\n"
+"    int rx = min(int(ceil(2.0 * filterScale.x)), 5);\n"
+"    int ry = min(int(ceil(2.0 * filterScale.y)), 5);\n"
+"\n"
+"    float wx[10];\n"
+"    int xStart = 1 - rx;\n"
+"    int xCount = 2 * rx;\n"
+"    for (int i = 0; i < xCount; i++) {\n"
+"        float dx = (float(center.x + xStart + i) - pos.x) * invFilterScale.x;\n"
+"        wx[i] = lanczos2(dx);\n"
+"    }\n"
+"\n"
+"    int maxX = mipW - 1;\n"
+"    int maxY = mipH - 1;\n"
+"    float3 accum = float3(0.0);\n"
+"    float totalWeight = 0.0;\n"
+"\n"
+"    int yStart = 1 - ry;\n"
+"    int yCount = 2 * ry;\n"
+"    for (int j = 0; j < yCount; j++) {\n"
+"        int sy = clamp(center.y + yStart + j, 0, maxY);\n"
+"        float dy = (float(center.y + yStart + j) - pos.y) * invFilterScale.y;\n"
+"        float wy = lanczos2(dy);\n"
+"        if (wy == 0.0) {\n"
+"            continue;\n"
+"        }\n"
+"        for (int i = 0; i < xCount; i++) {\n"
+"            float w = wx[i] * wy;\n"
+"            if (w == 0.0) {\n"
+"                continue;\n"
+"            }\n"
+"            int sx = clamp(center.x + xStart + i, 0, maxX);\n"
+"            float3 srgb = extractFloatRGB(tex.read(uint2(sx, sy), lod), uniforms.pixelFormat);\n"
+"            accum += srgbToLinear(srgb) * w;\n"
+"            totalWeight += w;\n"
+"        }\n"
+"    }\n"
+"\n"
+"    float3 rgb = (totalWeight > 1e-5) ? linearToSrgb(accum / totalWeight) : float3(0.0);\n"
 "    return applyTint(rgb, uniforms.tintColor);\n"
 "}\n"
 "\n"
@@ -235,7 +330,10 @@ static NSString *const kRFBMetalShaderSource = @
     FrameBufferMetalPixelFormat _currentFormat;
     NSRect _dirtyRect;
     BOOL _allDirty;
+    BOOL _mipmapsDirty;
 }
+- (BOOL)mipmapsDirty;
+- (void)clearMipmapsDirty;
 @end
 
 @implementation RFBMetalTextureCache
@@ -246,9 +344,20 @@ static NSString *const kRFBMetalShaderSource = @
     if (self) {
         _device = device;
         _allDirty = YES;
+        _mipmapsDirty = YES;
         _dirtyRect = NSZeroRect;
     }
     return self;
+}
+
+- (BOOL)mipmapsDirty
+{
+    return _mipmapsDirty;
+}
+
+- (void)clearMipmapsDirty
+{
+    _mipmapsDirty = NO;
 }
 
 - (void)markDirtyRect:(NSRect)fbRect
@@ -297,7 +406,7 @@ static NSString *const kRFBMetalShaderSource = @
         MTLTextureDescriptor *texDesc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:mtlFormat
                                                                                            width:width
                                                                                           height:height
-                                                                                       mipmapped:NO];
+                                                                                       mipmapped:(!isUint)];
         texDesc.usage = MTLTextureUsageShaderRead;
         if (@available(macOS 10.15, *)) {
             texDesc.storageMode = [_device hasUnifiedMemory] ? MTLStorageModeShared : MTLStorageModeManaged;
@@ -307,6 +416,7 @@ static NSString *const kRFBMetalShaderSource = @
         _texture = [_device newTextureWithDescriptor:texDesc];
         _currentFormat = fbFormat;
         _allDirty = YES;
+        _mipmapsDirty = YES;
     }
 
     if (!_texture) {
@@ -319,6 +429,7 @@ static NSString *const kRFBMetalShaderSource = @
         [_texture replaceRegion:region mipmapLevel:0 withBytes:pixels bytesPerRow:stride];
         _allDirty = NO;
         _dirtyRect = NSZeroRect;
+        _mipmapsDirty = YES;
     } else if (!NSIsEmptyRect(_dirtyRect)) {
         NSInteger x0 = MAX((NSInteger)0, (NSInteger)floor(_dirtyRect.origin.x));
         NSInteger y0 = MAX((NSInteger)0, (NSInteger)floor(_dirtyRect.origin.y));
@@ -328,6 +439,7 @@ static NSString *const kRFBMetalShaderSource = @
             const uint8_t *src = (const uint8_t *)pixels + (size_t)y0 * stride + (size_t)x0 * bpp;
             MTLRegion region = MTLRegionMake2D((NSUInteger)x0, (NSUInteger)y0, (NSUInteger)(x1 - x0), (NSUInteger)(y1 - y0));
             [_texture replaceRegion:region mipmapLevel:0 withBytes:src bytesPerRow:stride];
+            _mipmapsDirty = YES;
         }
         _dirtyRect = NSZeroRect;
     }
@@ -371,6 +483,32 @@ static NSString *const kRFBMetalShaderSource = @
     if (!commandBuffer)
         return NO;
 
+    FrameBufferMetalPixelFormat fbFormat = [frameBuffer metalPixelFormat];
+    BOOL isUint = NO;
+    MTLPixelFormatForFrameBufferFormat(fbFormat, &isUint);
+    id<MTLRenderPipelineState> pipeline = isUint ? ctx.uintPipelineState : ctx.floatPipelineState;
+
+    float texW = (float)texture.width;
+    float texH = (float)texture.height;
+    CGFloat effectiveScale = displayScale > 0.0 ? displayScale : ([frameBuffer displayScale] > 0.0 ? [frameBuffer displayScale] : 1.0);
+
+    float srcW = (float)(bounds.size.width * effectiveScale);
+    float srcH = (float)(bounds.size.height * effectiveScale);
+    float drawW = (float)drawable.texture.width;
+    float drawH = (float)drawable.texture.height;
+    float tppX = (drawW > 0.0f) ? (srcW / drawW) : 1.0f;
+    float tppY = (drawH > 0.0f) ? (srcH / drawH) : 1.0f;
+    float maxTpp = fmaxf(tppX, tppY);
+
+    if (!isUint && texture.mipmapLevelCount > 1 && [cache mipmapsDirty] && maxTpp > 2.05f) {
+        id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
+        if (blit) {
+            [blit generateMipmapsForTexture:texture];
+            [blit endEncoding];
+            [cache clearMipmapsDirty];
+        }
+    }
+
     MTLRenderPassDescriptor *passDesc = [MTLRenderPassDescriptor renderPassDescriptor];
     passDesc.colorAttachments[0].texture = drawable.texture;
     passDesc.colorAttachments[0].loadAction = MTLLoadActionClear;
@@ -381,22 +519,15 @@ static NSString *const kRFBMetalShaderSource = @
     if (!encoder)
         return NO;
 
-    FrameBufferMetalPixelFormat fbFormat = [frameBuffer metalPixelFormat];
-    BOOL isUint = NO;
-    MTLPixelFormatForFrameBufferFormat(fbFormat, &isUint);
-    id<MTLRenderPipelineState> pipeline = isUint ? ctx.uintPipelineState : ctx.floatPipelineState;
-
-    float texW = (float)texture.width;
-    float texH = (float)texture.height;
-    CGFloat effectiveScale = displayScale > 0.0 ? displayScale : ([frameBuffer displayScale] > 0.0 ? [frameBuffer displayScale] : 1.0);
-
     RFBUniforms uniforms;
     uniforms.uvOrigin = simd_make_float2((float)monitorOrigin.x / texW, (float)monitorOrigin.y / texH);
-    uniforms.uvSize = simd_make_float2((float)(bounds.size.width * effectiveScale) / texW,
-                                       (float)(bounds.size.height * effectiveScale) / texH);
+    uniforms.uvSize = simd_make_float2(srcW / texW, srcH / texH);
     uniforms.textureSize = simd_make_float2(texW, texH);
+    uniforms.texelsPerPixel = simd_make_float2(tppX, tppY);
     uniforms.pixelFormat = (uint32_t)fbFormat;
-    uniforms._padding = 0;
+    uniforms.mipLevelCount = (uint32_t)texture.mipmapLevelCount;
+    uniforms._padding0 = 0;
+    uniforms._padding1 = 0;
 
     if (tint && [tint alphaComponent] > 0.0) {
         NSColor *srgbTint = [tint colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];

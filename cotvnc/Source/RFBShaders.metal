@@ -5,8 +5,11 @@ struct RFBUniforms {
     float2 uvOrigin;
     float2 uvSize;
     float2 textureSize;
+    float2 texelsPerPixel;
     uint pixelFormat;
-    uint _padding;
+    uint mipLevelCount;
+    uint _padding0;
+    uint _padding1;
     float4 tintColor;
 };
 
@@ -47,6 +50,44 @@ vertex RFBVertexOut rfbVertexShader(uint vertexID [[vertex_id]],
     return out;
 }
 
+static inline float3 extractFloatRGB(float4 s, uint pixelFormat)
+{
+    if (pixelFormat == kPixelFormatXBGR8888) {
+        return s.abg;
+    } else if (pixelFormat == kPixelFormatGray8) {
+        return s.rrr;
+    }
+    // BGRX8888 (via BGRA8Unorm) and RGBX8888 (via RGBA8Unorm) both map to .rgb
+    return s.rgb;
+}
+
+static inline float3 srgbToLinear(float3 c)
+{
+    c = clamp(c, 0.0, 1.0);
+    return select(pow((c + 0.055) / 1.055, float3(2.4)), c / 12.92, c <= 0.04045);
+}
+
+static inline float3 linearToSrgb(float3 c)
+{
+    c = clamp(c, 0.0, 1.0);
+    return select(1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, c * 12.92, c <= 0.0031308);
+}
+
+static inline float lanczos2(float x)
+{
+    float ax = abs(x);
+    if (ax < 1e-5) {
+        return 1.0;
+    }
+    if (ax >= 2.0) {
+        return 0.0;
+    }
+    const float kPi = 3.14159265358979323846;
+    float pix = kPi * ax;
+    float pixHalf = 0.5 * pix;
+    return (sin(pix) / pix) * (sin(pixHalf) / pixHalf);
+}
+
 static inline float4 applyTint(float3 rgb, float4 tintColor)
 {
     float3 blended = mix(rgb, tintColor.rgb, tintColor.a);
@@ -57,21 +98,73 @@ fragment float4 rfbFragmentFloat(RFBVertexOut in [[stage_in]],
                                  constant RFBUniforms &uniforms [[buffer(0)]],
                                  texture2d<float> tex [[texture(0)]])
 {
-    constexpr sampler linearSampler(coord::normalized,
-                                     address::clamp_to_edge,
-                                     filter::linear);
-    float4 sample = tex.sample(linearSampler, in.texCoord);
-
-    float3 rgb;
-    if (uniforms.pixelFormat == kPixelFormatXBGR8888) {
-        rgb = sample.abg;
-    } else if (uniforms.pixelFormat == kPixelFormatGray8) {
-        rgb = sample.rrr;
-    } else {
-        // BGRX8888 (via BGRA8Unorm) and RGBX8888 (via RGBA8Unorm) both map to .rgb
-        rgb = sample.rgb;
+    // Fast exact 1:1 physical pixel path (zero blur for Retina-on-Retina 2x->2x, 1x->1x, Pixels mode)
+    if (abs(uniforms.texelsPerPixel.x - 1.0) < 0.01 &&
+        abs(uniforms.texelsPerPixel.y - 1.0) < 0.01) {
+        constexpr sampler nearestSampler(coord::normalized,
+                                         address::clamp_to_edge,
+                                         filter::nearest,
+                                         mip_filter::none);
+        float4 s = tex.sample(nearestSampler, in.texCoord);
+        return applyTint(extractFloatRGB(s, uniforms.pixelFormat), uniforms.tintColor);
     }
 
+    float maxScale = max(uniforms.texelsPerPixel.x, uniforms.texelsPerPixel.y);
+    uint lod = 0u;
+    if (uniforms.mipLevelCount > 1u && maxScale > 2.05) {
+        uint desiredLod = uint(floor(log2(maxScale) - 1.0));
+        lod = min(desiredLod, uniforms.mipLevelCount - 1u);
+    }
+
+    int mipW = int(tex.get_width(lod));
+    int mipH = int(tex.get_height(lod));
+    float2 mipSize = float2(float(mipW), float(mipH));
+    float2 mipRatio = uniforms.textureSize / mipSize;
+    float2 localScale = uniforms.texelsPerPixel / mipRatio;
+    float2 filterScale = max(localScale, float2(1.0));
+    float2 invFilterScale = 1.0 / filterScale;
+
+    float2 pos = in.texCoord * mipSize - 0.5;
+    int2 center = int2(floor(pos));
+
+    int rx = min(int(ceil(2.0 * filterScale.x)), 5);
+    int ry = min(int(ceil(2.0 * filterScale.y)), 5);
+
+    float wx[10];
+    int xStart = 1 - rx;
+    int xCount = 2 * rx;
+    for (int i = 0; i < xCount; i++) {
+        float dx = (float(center.x + xStart + i) - pos.x) * invFilterScale.x;
+        wx[i] = lanczos2(dx);
+    }
+
+    int maxX = mipW - 1;
+    int maxY = mipH - 1;
+    float3 accum = float3(0.0);
+    float totalWeight = 0.0;
+
+    int yStart = 1 - ry;
+    int yCount = 2 * ry;
+    for (int j = 0; j < yCount; j++) {
+        int sy = clamp(center.y + yStart + j, 0, maxY);
+        float dy = (float(center.y + yStart + j) - pos.y) * invFilterScale.y;
+        float wy = lanczos2(dy);
+        if (wy == 0.0) {
+            continue;
+        }
+        for (int i = 0; i < xCount; i++) {
+            float w = wx[i] * wy;
+            if (w == 0.0) {
+                continue;
+            }
+            int sx = clamp(center.x + xStart + i, 0, maxX);
+            float3 srgb = extractFloatRGB(tex.read(uint2(sx, sy), lod), uniforms.pixelFormat);
+            accum += srgbToLinear(srgb) * w;
+            totalWeight += w;
+        }
+    }
+
+    float3 rgb = (totalWeight > 1e-5) ? linearToSrgb(accum / totalWeight) : float3(0.0);
     return applyTint(rgb, uniforms.tintColor);
 }
 

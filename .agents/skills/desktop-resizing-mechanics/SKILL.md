@@ -170,3 +170,29 @@ Dynamic desktop resizing operates in two distinct phases:
   - Pin top-level HUD containers to the panel's `contentView` with Auto Layout constraints, call `[panel invalidateShadow]` after frame changes, and guard background drags behind a movement threshold (e.g. `5pt`) so stationary clicks do not trigger drag-snap animations.
 * **`NSScrollView` Horizontal Item Strips**:
   - Avoid placing fixed-width Auto Layout children inside an `NSStackView` `documentView` with `translatesAutoresizingMaskIntoConstraints = YES` (causes `NSAutoresizingMaskLayoutConstraint` conflicts against the initial frame width). Use a plain frame-laid-out `NSView` container inside `NSScrollView`.
+
+---
+
+## 4. Fixed-Resolution & Retina/HiDPI Scaling (`Fit | 1:1 | Pixels`) & Metal Filtering
+
+For hosts that do not support `SetDesktopSize` (classic VNC and macOS ARD / Screen Sharing), `Session` provides three non-persistent scaling modes via the titlebar segmented control and **Connection** menu:
+
+| Mode | Enum | `rfbView` Point Size | `displayScale` |
+|---|---|---|---|
+| **Fit** | `SessionScaleModeFitToWindow = 0` | Aspect-locked to window | `fbSize / fittedSize` |
+| **1:1** (Logical) | `SessionScaleModeActualSize = 1` | `fbSize / remoteScale` | `remoteScale` (`2.0` Retina / `1.0` standard) |
+| **Pixels** (Native) | `SessionScaleModeNativePixels = 2` | `fbSize / localBackingScale` | `localBackingScale` |
+
+### Key Invariants
+* **Auto-Open Rule (No Persisted Scale Mode)**: On initial `setupWindow`, compute the Logical `1:1` window frame. If it fits within `targetScreen.visibleFrame`, open in `SessionScaleModeActualSize` sized cleanly to logical points; otherwise open in `SessionScaleModeFitToWindow`. Do not persist scale mode in `NSUserDefaults` or `PersistentServer`.
+* **Auto-Resize on Mode Switch**: Switching to `1:1` or `Pixels` calls `_resizeWindowForTargetContentSize:display:` (clamped to screen `visibleFrame`, top-left anchored), adding scrollbars only if larger than the screen.
+* **Cross-Monitor Backing Scale Drag**: In `windowDidChangeBackingProperties:`, when `[self _supportsScalingModes]` is `YES`, re-run `[self _applyScaleModeLayout]` so moving between Retina (`2×`) and non-Retina (`1×`) monitors updates `Pixels` sizing and Metal filter selection immediately.
+* **Remote Retina (`2×`) Detection**:
+  - `RFBConnection` exposes `remoteBackingScale` (`0.0` = unknown) for future protocol-reported scale.
+  - When `0.0`, ARD/Apple hosts with even framebuffer dimensions `>= 2304×1440` (excluding standard `1×` QHD `2560×1440`) default to `2.0`.
+  - **Never** advertise Apple's undocumented `0x451` pseudo-encoding in `SetEncodings` without a verified byte-exact wire capture (any byte-count mismatch desyncs the RFB stream).
+* **Metal Shader Sync & Filtering (`RFBShaders.metal` + `RFBMetalRenderer.m`)**:
+  - **Mandatory sync**: `RFBShaders.metal` and the inline fallback string `kRFBMetalShaderSource` in `RFBMetalRenderer.m` **must** remain identical (including the 64-byte aligned `RFBUniforms` struct), because `RFBMetalContext` compiles `kRFBMetalShaderSource` at runtime whenever `default.metallib` is absent (e.g., missing Metal Toolchain).
+  - Exact `1:1` physical pixel matches (`abs(texelsPerPixel - 1.0) < 0.01`, including Retina-on-Retina `2× → 2×` and `Pixels` mode) use single-tap `filter::nearest` (zero blur).
+  - Downscaling (`2× → 1×` Retina-on-non-Retina, `Fit`) and upscaling (`1× → 2×`) use 2D **Lanczos-2 in linear light** (`sRGB → linear → filter → sRGB`), with on-demand `MTLBlitCommandEncoder` `generateMipmapsForTexture:` only when `!isUint && _mipmapsDirty && max(texelsPerPixel) > 2.05`.
+  - Legacy CoreGraphics fallback (`RFBView.drawRect:`) compares `_effectiveDisplayScale` against `window.backingScaleFactor` to choose `NSImageInterpolationNone` vs `NSImageInterpolationHigh`.

@@ -141,14 +141,17 @@
 {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 
-    [socketHandler closeFile]; // release is not sufficient because the
-                               // asynchronous reading seems to keep a retain
+    if (socketHandler) {
+        [socketHandler closeFile]; // release is not sufficient because the
+                                   // asynchronous reading seems to keep a retain
+        socketHandler = nil;
+    }
     free(writeBuffer);
 }
 
 - (int)fileDescriptor
 {
-    return [socketHandler fileDescriptor];
+    return socketHandler ? [socketHandler fileDescriptor] : -1;
 }
 
 - (void)closeConnection
@@ -159,6 +162,29 @@
     [autoPasteFallbackTimer invalidate];
     autoPasteFallbackTimer = nil;
     pendingAutoPaste = NO;
+
+    if (socketHandler) {
+        int fd = [socketHandler fileDescriptor];
+        if (_curtainActive && _negotiatedApple889 && _serverSupportsCurtain && ![self viewOnly]) {
+            [self setCurtainActive:NO message:nil];
+            if (fd >= 0) {
+                // Clean TCP half-close so the 6-byte 0x0c curtain-off packet is flushed
+                // followed by FIN rather than a RST from unread receive-buffer bytes.
+                shutdown(fd, SHUT_WR);
+                unsigned char drainBuf[4096];
+                while (read(fd, drainBuf, sizeof(drainBuf)) > 0) {
+                    // drain non-blocking receive buffer
+                }
+                usleep(50000);
+            }
+        }
+        [[NSNotificationCenter defaultCenter] removeObserver:self
+                                                        name:NSFileHandleDataAvailableNotification
+                                                      object:socketHandler];
+        [socketHandler closeFile];
+        socketHandler = nil;
+    }
+
     [self removeMouseMovedTrackingRect];
     [rfbView setDelegate:nil];
     rfbView = nil;
@@ -985,6 +1011,16 @@ static NSData *compressZlib(NSData *uncompressedData) {
 - (BOOL)negotiatedApple889
 {
     return _negotiatedApple889;
+}
+
+- (CGFloat)remoteBackingScale
+{
+    return _remoteBackingScale;
+}
+
+- (void)setRemoteBackingScale:(CGFloat)scale
+{
+    _remoteBackingScale = (scale > 0.0) ? scale : 0.0;
 }
 
 - (BOOL)serverSupportsCurtain

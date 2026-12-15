@@ -198,10 +198,6 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     [ardCurtainMessage setToolTip:curtainMsgTip];
     [ardCurtainMessageLabel setToolTip:curtainMsgTip];
 
-    NSString *ardScaleTip = NSLocalizedString(@"ConnTip_ARDScale", nil);
-    [ardScalePopup setToolTip:ardScaleTip];
-    [ardScaleLabel setToolTip:ardScaleTip];
-
     [useSshTunnel setToolTip:NSLocalizedString(@"ConnTip_UseSSHTunnel", nil)];
 
     NSString *sshHostTip = NSLocalizedString(@"ConnTip_SSHHost", nil);
@@ -268,8 +264,6 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     [ardCurtain setHidden:!isARD];
     [ardCurtainMessageLabel setHidden:!isARD];
     [ardCurtainMessage setHidden:!isARD];
-    [ardScaleLabel setHidden:!isARD];
-    [ardScalePopup setHidden:!isARD];
     BOOL showQuality = (isARD || isVNC);
     [ardQualityLabel setHidden:!showQuality];
     [ardQualityPopup setHidden:!showQuality];
@@ -312,32 +306,30 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
         }
     }
 
-    SET_RECT_XWY(protocolControl, ctrlX - 3.0, fieldW + 6.0, 463);
-    SET_RECT_XWY(hostName, ctrlX, fieldW, 433);
-    SET_RECT_XWY(username, ctrlX, fieldW, 399);
-    SET_POS(usernameLabel, 401);
-    SET_POS_XY(display, ctrlX, 399);
-    SET_POS(displayLabel, 395);
-    SET_RECT_XWY(displayDescription, ctrlX + 66.0, MAX(80.0, rightEdge - (ctrlX + 66.0) + 2.0), 402);
-    SET_RECT_XWY(password, ctrlX, fieldW, 369);
-    SET_POS(passwordLabel, 372);
-    SET_RECT_XWY(rememberPwd, ctrlX - 2.0, fieldW + 4.0, 345);
-    SET_RECT_XWY(profilePopup, ctrlX - 3.0, fieldW + 6.0, 315);
-    SET_POS(profileLabel, 322);
-    SET_POS(ardQualityLabel, 290);
-    SET_RECT_XWY(ardQualityPopup, ctrlX - 3.0, fieldW + 6.0, 285);
-    SET_RECT_XWY(viewOnly, ctrlX - 2.0, fieldW + 4.0, 257);
-    SET_RECT_XWY(shared, ctrlX - 2.0, fieldW + 4.0, 236);
-    SET_RECT_XWY(fullscreen, ctrlX - 2.0, fieldW + 4.0, isVNC ? 214 : (isARD ? 236 : 283));
-    SET_RECT_XWY(useAllScreens, ctrlX + 16.0, fieldW - 14.0, 262);
-    SET_RECT_XWY(useRetina, ctrlX - 2.0, fieldW + 4.0, 240);
-    SET_POS_XY(rdpScaleLabel, ctrlX + 14.0, 218);
-    SET_POS_XY(rdpScalePopup, ctrlX + 94.0, 213);
-    SET_RECT_XWY(ardCurtain, ctrlX - 2.0, fieldW + 4.0, 214);
-    SET_POS_XY(ardCurtainMessageLabel, ctrlX + 14.0, 189);
-    SET_RECT_XWY(ardCurtainMessage, ctrlX + 94.0, MAX(120.0, rightEdge - (ctrlX + 94.0)), 187);
-    SET_POS_XY(ardScaleLabel, ctrlX - 2.0, 161);
-    SET_RECT_XWY(ardScalePopup, ctrlX + 94.0, MAX(120.0, rightEdge - (ctrlX + 94.0)), 156);
+    SET_RECT_XWY(protocolControl, ctrlX - 3.0, fieldW + 6.0, 435);
+    SET_RECT_XWY(hostName, ctrlX, fieldW, 405);
+    SET_RECT_XWY(username, ctrlX, fieldW, 371);
+    SET_POS(usernameLabel, 373);
+    SET_POS_XY(display, ctrlX, 371);
+    SET_POS(displayLabel, 367);
+    SET_RECT_XWY(displayDescription, ctrlX + 66.0, MAX(80.0, rightEdge - (ctrlX + 66.0) + 2.0), 374);
+    SET_RECT_XWY(password, ctrlX, fieldW, 341);
+    SET_POS(passwordLabel, 344);
+    SET_RECT_XWY(rememberPwd, ctrlX - 2.0, fieldW + 4.0, 317);
+    SET_RECT_XWY(profilePopup, ctrlX - 3.0, fieldW + 6.0, 287);
+    SET_POS(profileLabel, 294);
+    SET_POS(ardQualityLabel, 262);
+    SET_RECT_XWY(ardQualityPopup, ctrlX - 3.0, fieldW + 6.0, 257);
+    SET_RECT_XWY(viewOnly, ctrlX - 2.0, fieldW + 4.0, 229);
+    SET_RECT_XWY(shared, ctrlX - 2.0, fieldW + 4.0, 208);
+    SET_RECT_XWY(fullscreen, ctrlX - 2.0, fieldW + 4.0, isVNC ? 186 : (isARD ? 208 : 255));
+    SET_RECT_XWY(useAllScreens, ctrlX + 16.0, fieldW - 14.0, 234);
+    SET_RECT_XWY(useRetina, ctrlX - 2.0, fieldW + 4.0, 212);
+    SET_POS_XY(rdpScaleLabel, ctrlX + 14.0, 190);
+    SET_POS_XY(rdpScalePopup, ctrlX + 94.0, 185);
+    SET_RECT_XWY(ardCurtain, ctrlX - 2.0, fieldW + 4.0, 186);
+    SET_POS_XY(ardCurtainMessageLabel, ctrlX + 14.0, 161);
+    SET_RECT_XWY(ardCurtainMessage, ctrlX + 94.0, MAX(120.0, rightEdge - (ctrlX + 94.0)), 159);
     SET_RECT_XWY(useSshTunnel, ctrlX - 2.0, fieldW + 4.0, 128);
     SET_RECT_XWY(sshHost, ctrlX, fieldW, 100);
     SET_POS(sshHostLabel, 105);
@@ -377,14 +369,13 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
             [fullscreen setNextKeyView: ardCurtain];
             if ([mServer ardCurtainEnabled]) {
                 [ardCurtain setNextKeyView: ardCurtainMessage];
-                [ardCurtainMessage setNextKeyView: ardScalePopup];
+                [ardCurtainMessage setNextKeyView: useSshTunnel];
             } else {
-                [ardCurtain setNextKeyView: ardScalePopup];
+                [ardCurtain setNextKeyView: useSshTunnel];
             }
         } else {
-            [fullscreen setNextKeyView: ardScalePopup];
+            [fullscreen setNextKeyView: useSshTunnel];
         }
-        [ardScalePopup setNextKeyView: useSshTunnel];
     } else {
         [fullscreen setNextKeyView: useSshTunnel];
     }
@@ -487,9 +478,6 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 		BOOL ardCurtainOn = [mServer ardCurtainEnabled];
 		[ardCurtain setIntValue:ardCurtainOn ? 1 : 0];
 		[ardCurtainMessage setStringValue:[mServer ardCurtainMessage] ? [mServer ardCurtainMessage] : @""];
-		if (![ardScalePopup selectItemWithTag:[mServer ardScaleMode]]) {
-			[ardScalePopup selectItemWithTag:0];
-		}
 		if (![ardQualityPopup selectItemWithTag:[mServer ardQualityMode]]) {
 			[ardQualityPopup selectItemWithTag:0];
 		}
@@ -521,8 +509,6 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
         BOOL ardMsgEnabled = (ardInteractive && [mServer ardCurtainEnabled]);
         [ardCurtainMessageLabel setEnabled:ardMsgEnabled];
         [ardCurtainMessage setEnabled:ardMsgEnabled];
-        [ardScaleLabel setEnabled:(proto == RemoteProtocolARD)];
-        [ardScalePopup setEnabled:(proto == RemoteProtocolARD)];
         BOOL supportsQuality = (proto == RemoteProtocolARD || proto == RemoteProtocolVNC);
         [ardQualityLabel setEnabled:supportsQuality];
         [ardQualityPopup setEnabled:supportsQuality];
@@ -553,8 +539,6 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 		[ardCurtain setEnabled: NO];
 		[ardCurtainMessageLabel setEnabled: NO];
 		[ardCurtainMessage setEnabled: NO];
-		[ardScaleLabel setEnabled: NO];
-		[ardScalePopup setEnabled: NO];
 		[ardQualityLabel setEnabled: NO];
 		[ardQualityPopup setEnabled: NO];
 		[profilePopup setEnabled: NO];
@@ -576,7 +560,6 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 		[rdpScalePopup selectItemWithTag:0];
 		[ardCurtain setIntValue:0];
 		[ardCurtainMessage setStringValue:@""];
-		[ardScalePopup selectItemWithTag:0];
 		[ardQualityPopup selectItemWithTag:0];
 
 		[viewOnly setIntValue:0];
@@ -935,15 +918,6 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 	}
 }
 
-- (IBAction)ardScaleChanged:(id)sender
-{
-	if( nil != mServer )
-	{
-		NSInteger tag = [[sender selectedItem] tag];
-		[mServer setArdScaleMode:(int)tag];
-	}
-}
-
 - (IBAction)ardQualityChanged:(id)sender
 {
 	if( nil != mServer )
@@ -1198,8 +1172,6 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     [ardCurtain setEnabled: NO];
     [ardCurtainMessageLabel setEnabled: NO];
     [ardCurtainMessage setEnabled: NO];
-    [ardScaleLabel setEnabled: NO];
-    [ardScalePopup setEnabled: NO];
     [ardQualityLabel setEnabled: NO];
     [ardQualityPopup setEnabled: NO];
     [useSshTunnel setEnabled: NO];

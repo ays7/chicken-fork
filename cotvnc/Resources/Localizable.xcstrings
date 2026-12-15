@@ -445,35 +445,36 @@
       }
     },
     "ArdCurtainTitlebarTooltipOn" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Curtain Mode active — click to show remote display (Option-click to edit message)"
+            "value" : "Curtain Mode active — click to show remote display"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mode Rideau actif — cliquez pour afficher l'écran distant (Option-clic pour modifier le message)"
+            "value" : "Mode Rideau actif — cliquez pour afficher l’écran distant"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Modalità Tendina attiva — fai clic per mostrare lo schermo remoto (Opzione-clic per modificare il messaggio)"
+            "value" : "Modalità Tenda attiva — fai clic per mostrare lo schermo remoto"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "カーテンモード有効 — クリックでリモートディスプレイを表示（Option+クリックでメッセージを編集）"
+            "value" : "カーテンモード有効 — クリックしてリモート画面を表示"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Режим шторки активний — натисніть, щоб показати віддалений екран (Option+клік для редагування повідомлення)"
+            "value" : "Режим завіси активний — натисніть, щоб показати віддалений екран"
           }
         }
       }
@@ -547,6 +548,7 @@
       }
     },
     "ArdCurtainUpdateButton" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1503,6 +1505,7 @@
       }
     },
     "ConnTip_ARDScale" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5124,6 +5127,216 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сервер без назви"
+          }
+        }
+      }
+    },
+    "ScaleSegmentFit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fit"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajuster"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adatta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合わせる"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вмістити"
+          }
+        }
+      }
+    },
+    "ScaleSegmentFitTooltip" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scale the remote display to fit the window"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajuster l’écran distant à la taille de la fenêtre"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adatta lo schermo remoto alla finestra"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモート画面をウインドウに合わせて拡大縮小します"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Масштабувати віддалений екран за розміром вікна"
+          }
+        }
+      }
+    },
+    "ScaleSegmentLogical" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1:1"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1:1"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1:1"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1:1"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1:1"
+          }
+        }
+      }
+    },
+    "ScaleSegmentLogicalTooltip" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logical 1:1 — matches remote point size (downscales 2× Retina on 1× displays; exact 1:1 on Retina)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1:1 logique — correspond à la taille logique distante (réduit Retina 2× sur écran 1× ; exact sur Retina)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1:1 logico — corrisponde alle dimensioni logiche remote (riduce Retina 2× su schermi 1×; esatto su Retina)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "論理 1:1 — リモートの論理サイズに一致（1×ディスプレイではRetina 2×を縮小、Retinaでは等倍）"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Логічний 1:1 — відповідає логічному розміру віддаленого екрана (зменшує Retina 2× на 1× дисплеях; точно 1:1 на Retina)"
+          }
+        }
+      }
+    },
+    "ScaleSegmentPixels" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pixels"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pixels"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pixel"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ピクセル"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пікселі"
+          }
+        }
+      }
+    },
+    "ScaleSegmentPixelsTooltip" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Native Pixels — 1 remote pixel equals 1 local physical pixel"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pixels natifs — 1 pixel distant équivaut à 1 pixel physique local"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pixel nativi — 1 pixel remoto equivale a 1 pixel fisico locale"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ネイティブピクセル — リモートの1ピクセルをローカルの1物理ピクセルで表示"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Фізичні пікселі — 1 віддалений піксель дорівнює 1 локальному фізичному пікселю"
           }
         }
       }

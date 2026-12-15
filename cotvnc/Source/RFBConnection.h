@@ -111,6 +111,7 @@
     BOOL            _serverSupportsCurtain;
     BOOL            _curtainActive;
     BOOL            _inputGatedForCurtainDecision;
+    CGFloat         _remoteBackingScale;
     ClipboardSnapshot *localClipboardSnapshot;
     NSInteger       lastSyncedPasteboardChangeCount;
     BOOL            hasSyncedPasteboard;
@@ -188,6 +189,8 @@
 - (BOOL)isAppleServer;
 - (void)setIsAppleServer:(BOOL)flag;
 - (BOOL)negotiatedApple889;
+- (CGFloat)remoteBackingScale;
+- (void)setRemoteBackingScale:(CGFloat)scale;
 - (BOOL)serverSupportsCurtain;
 - (BOOL)isCurtainActive;
 - (void)setCurtainActive:(BOOL)active message:(NSString *)note;

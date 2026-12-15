@@ -54,3 +54,9 @@ Use this guide when modifying the Connections dialog, persisted server settings,
   ```sh
   python3 -m json.tool cotvnc/Resources/Localizable.xcstrings > /dev/null
   ```
+
+## 5. ARD Protocol Panel & `RFB 003.889` Notes
+
+* **ARD Connections Panel**: `ServerDisplay.xib` exposes **Hide remote display (Curtain)**, optional lock-screen **Message** (max 512 UTF-8 bytes), and per-server **Quality** preset (`Use Profile`, `High (32-bit)`, `Balanced`, `Fast (16-bit)`). Do **not** add a pre-connect Scaling popup; scaling mode is auto-selected on window open (`1:1` if it fits, else `Fit`).
+* **Apple Extended `ServerInit` (`RFB 003.889`)**: When `negotiatedApple889` is `YES` and the `nameLength`-prefixed payload starts with `0x00 0x00` (`len >= 22`), macOS packs `00 00 (2B) | flags (4B) | capability bitmap (16B) | UTF-8 desktop name` inside that single payload. Always slice the UTF-8 desktop name starting at byte offset `22` (do not read a second length-prefixed string).
+  * Capability bitmap bit `0x0c` (e.g. `0xfe` vs `0xf6` for Screen Sharing only) indicates Remote Management / Curtain Mode (`Message 0x0c`) support.

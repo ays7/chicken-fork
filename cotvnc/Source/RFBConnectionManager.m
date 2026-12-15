@@ -62,6 +62,14 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 
 - (void)applicationWillTerminate:(NSNotification *)notification
 {
+    _isTerminating = YES;
+
+    // Gracefully close all active sessions so ARD Curtain Mode unlocks cleanly on Quit.
+    NSArray *activeSessions = [sessions copy];
+    for (Session *s in activeSessions) {
+        [s endSession];
+    }
+
     /* We need to make sure than any changes to text fields get reflected in our
      * preferences before we quit. */
     [[self window] makeFirstResponder:nil];
@@ -576,7 +584,7 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
     (void)keepAlive;
     [sessions removeObject:aConnection];
     [[NSNotificationCenter defaultCenter] postNotificationName:cotvncTouchBarNeedsUpdateNotification object:nil];
-	if ( 0 == [sessions count] ) {
+	if ( !_isTerminating && 0 == [sessions count] ) {
         if ( mRunningFromCommandLine ) 
             [NSApp terminate:self];
         else

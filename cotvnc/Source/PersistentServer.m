@@ -58,7 +58,6 @@
         if (curtainMsg && [curtainMsg length] > 0) {
             _ardCurtainMessage = [curtainMsg copy];
         }
-        _ardScaleMode = ([[dict objectForKey:@"ardScaleMode"] intValue] == 1) ? 1 : 0;
         int qMode = [[dict objectForKey:@"ardQualityMode"] intValue];
         _ardQualityMode = (qMode >= ARDQualityModeProfile && qMode <= ARDQualityModeFast) ? qMode : ARDQualityModeProfile;
 
@@ -131,7 +130,6 @@
     if (_ardCurtainMessage && [_ardCurtainMessage length] > 0) {
         [propertyDict setObject:_ardCurtainMessage forKey:@"ardCurtainMessage"];
     }
-    [propertyDict setObject:[NSNumber numberWithInt:_ardScaleMode] forKey:@"ardScaleMode"];
     [propertyDict setObject:[NSNumber numberWithInt:_ardQualityMode] forKey:@"ardQualityMode"];
 
     return propertyDict;
