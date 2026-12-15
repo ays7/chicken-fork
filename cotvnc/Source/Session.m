@@ -1347,14 +1347,20 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
 - (NSString *)baseFrameAutosaveName
 {
-    NSString *serverName = [server_ name];
-    if (!serverName || [serverName length] == 0 ||
-        [serverName isEqualToString:NSLocalizedString(@"RFBUntitledServerName", nil)]) {
+    NSString *baseName = [server_ name];
+    if (!baseName || [baseName length] == 0 ||
+        [baseName isEqualToString:NSLocalizedString(@"RFBUntitledServerName", nil)]) {
         if (host && [host length] > 0) {
-            return host;
+            baseName = host;
         }
     }
-    return serverName;
+    if ([baseName length] > 0 && [server_ respondsToSelector:@selector(ardDisplayMode)]) {
+        ARDDisplayMode mode = (ARDDisplayMode)[server_ ardDisplayMode];
+        if (mode == ARDDisplayModeVirtual || mode == ARDDisplayModeHighPerformance) {
+            return [baseName stringByAppendingString:@" [Virtual]"];
+        }
+    }
+    return baseName;
 }
 
 - (NSString *)frameAutosaveNameForScreen:(NSScreen *)screen
@@ -1389,6 +1395,14 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 - (NSRect)defaultWindowFrameForScreen:(NSScreen *)screen
 {
     NSRect screenRect = screen ? [screen visibleFrame] : NSMakeRect(0, 0, 1440, 900);
+    // On compact/laptop displays (up to 16" MacBook Pro default scaling), fill the
+    // visible screen area so windowed sessions use all available space.
+    if (NSWidth(screenRect) <= 1800.0) {
+        NSRect wf = screenRect;
+        wf.size.width = (CGFloat)(((int)NSWidth(screenRect)) & ~1);
+        wf.size.height = floor(NSHeight(screenRect));
+        return wf;
+    }
     CGFloat targetW = floor(NSWidth(screenRect) * 0.8);
     CGFloat targetH = floor(NSHeight(screenRect) * 0.8);
     if (targetW < 1440.0) targetW = MIN(1440.0, NSWidth(screenRect));
@@ -1878,46 +1892,50 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 	horizontalScroll = NO;
 	verticalScroll = NO;
 
-    wf.origin.x = wf.origin.y = 0;
-    if ([self _supportsScalingModes] && _scaleMode == SessionScaleModeFitToWindow && _maxSize.width > 0 && _maxSize.height > 0) {
-        CGFloat maxW = floor(NSWidth(screenRect) * 0.8);
-        CGFloat maxH = floor(NSHeight(screenRect) * 0.8);
-        CGFloat fitScale = MIN(1.0, MIN(maxW / _maxSize.width, maxH / _maxSize.height));
-        NSSize initContent = NSMakeSize(floor(_maxSize.width * fitScale), floor(_maxSize.height * fitScale));
-        wf.size = FrameSizeForContentSize(initContent, NO, NO);
-    } else if ([self _supportsScalingModes] && _scaleMode == SessionScaleModeActualSize && _maxSize.width > 0 && _maxSize.height > 0) {
-        wf.size = FrameSizeForContentSize([self _logicalPointSizeForCurrentRemote], NO, NO);
-    } else if ([self _supportsScalingModes] && _scaleMode == SessionScaleModeNativePixels && _maxSize.width > 0 && _maxSize.height > 0) {
-        wf.size = FrameSizeForContentSize([self _nativePixelPointSizeForCurrentRemote], NO, NO);
+    if (resizable) {
+        wf = [self defaultWindowFrameForScreen:initialScreen];
     } else {
-        wf.size = FrameSizeForContentSize(_maxSize, NO, NO);
+        wf.origin.x = wf.origin.y = 0;
+        if ([self _supportsScalingModes] && _scaleMode == SessionScaleModeFitToWindow && _maxSize.width > 0 && _maxSize.height > 0) {
+            CGFloat maxW = floor(NSWidth(screenRect) * 0.8);
+            CGFloat maxH = floor(NSHeight(screenRect) * 0.8);
+            CGFloat fitScale = MIN(1.0, MIN(maxW / _maxSize.width, maxH / _maxSize.height));
+            NSSize initContent = NSMakeSize(floor(_maxSize.width * fitScale), floor(_maxSize.height * fitScale));
+            wf.size = FrameSizeForContentSize(initContent, NO, NO);
+        } else if ([self _supportsScalingModes] && _scaleMode == SessionScaleModeActualSize && _maxSize.width > 0 && _maxSize.height > 0) {
+            wf.size = FrameSizeForContentSize([self _logicalPointSizeForCurrentRemote], NO, NO);
+        } else if ([self _supportsScalingModes] && _scaleMode == SessionScaleModeNativePixels && _maxSize.width > 0 && _maxSize.height > 0) {
+            wf.size = FrameSizeForContentSize([self _nativePixelPointSizeForCurrentRemote], NO, NO);
+        } else {
+            wf.size = FrameSizeForContentSize(_maxSize, NO, NO);
+        }
+        wf = [NSWindow frameRectForContentRect:wf styleMask:[window styleMask]];
+        if (NSWidth(wf) > NSWidth(screenRect)) {
+            if (!allowFreeResize)
+                horizontalScroll = YES;
+            wf.size.width = NSWidth(screenRect);
+        }
+        if (NSHeight(wf) > NSHeight(screenRect)) {
+            if (!allowFreeResize)
+                verticalScroll = YES;
+            wf.size.height = NSHeight(screenRect);
+        }
+
+        // According to the Human Interace Guidelines, new windows should be "visually centered"
+        // If screenRect is X1,Y1-X2,Y2, and wf is x1,y1 -x2,y2, then
+        // the origin (bottom left point of the rect) for wf should be
+        // Ox = ((X2-X1)-(x2-x1)) * (1/2)    [I.e., one half screen width less window width]
+        // Oy = ((Y2-Y1)-(y2-y1)) * (2/3)    [I.e., two thirds screen height less window height]
+        // Then the origin must be offset by the "origin" of the screen rect.
+        // Note that while Rects are floats, we seem to have an issue if the origin is
+        // not an integer, so we use the floor() function.
+        wf.origin.x = floor((NSWidth(screenRect) - NSWidth(wf))/2 + NSMinX(screenRect));
+        wf.origin.y = floor((NSHeight(screenRect) - NSHeight(wf))*2/3 + NSMinY(screenRect));
     }
-    wf = [NSWindow frameRectForContentRect:wf styleMask:[window styleMask]];
-	if (NSWidth(wf) > NSWidth(screenRect)) {
-		if (!allowFreeResize)
-			horizontalScroll = YES;
-		wf.size.width = NSWidth(screenRect);
-	}
-	if (NSHeight(wf) > NSHeight(screenRect)) {
-		if (!allowFreeResize)
-			verticalScroll = YES;
-		wf.size.height = NSHeight(screenRect);
-	}
-	
-	// According to the Human Interace Guidelines, new windows should be "visually centered"
-	// If screenRect is X1,Y1-X2,Y2, and wf is x1,y1 -x2,y2, then
-	// the origin (bottom left point of the rect) for wf should be
-	// Ox = ((X2-X1)-(x2-x1)) * (1/2)    [I.e., one half screen width less window width]
-	// Oy = ((Y2-Y1)-(y2-y1)) * (2/3)    [I.e., two thirds screen height less window height]
-	// Then the origin must be offset by the "origin" of the screen rect.
-	// Note that while Rects are floats, we seem to have an issue if the origin is
-	// not an integer, so we use the floor() function.
-	wf.origin.x = floor((NSWidth(screenRect) - NSWidth(wf))/2 + NSMinX(screenRect));
-	wf.origin.y = floor((NSHeight(screenRect) - NSHeight(wf))*2/3 + NSMinY(screenRect));
 	
 	if (!_hasSetupWindow) {
 		NSScreen *targetScreen = [window screen] ? [window screen] : [NSScreen mainScreen];
-		BOOL restored = (!_hasRestoredFrame && [self restoreWindowFrameForScreen:targetScreen]);
+		BOOL restored = _hasRestoredFrame || [self restoreWindowFrameForScreen:targetScreen];
 		if (!restored) {
 			[window setFrame:wf display:NO];
 		} else if ([self _supportsScalingModes] && _scaleMode == SessionScaleModeActualSize &&
@@ -2062,7 +2080,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
         _maxSize = viewSize;
         [rfbView setFrame:NSMakeRect(0, 0, viewSize.width, viewSize.height)];
 
-        if ([self isArdVirtualDisplayActive]) {
+        if ([self isArdVirtualDisplayActive] || ([self isArdSession] && [connection serverSupportsSetDesktopSize])) {
             [scrollView setHasHorizontalScroller:NO];
             [scrollView setHasVerticalScroller:NO];
             [rfbView setNeedsDisplay:YES];

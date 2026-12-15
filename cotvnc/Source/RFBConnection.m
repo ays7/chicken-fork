@@ -316,7 +316,7 @@
 - (BOOL)serverSupportsSetDesktopSize
 {
     if (isAppleServer) {
-        return _virtualDisplayActive && ![self viewOnly];
+        return (_virtualDisplayActive || (_virtualDisplayDesired && _serverSupportsVirtualDisplay)) && ![self viewOnly];
     }
     return _serverSupportsSetDesktopSize;
 }
