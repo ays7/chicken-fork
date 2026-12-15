@@ -18,7 +18,15 @@
 
 #import "RFBConnection.h"
 #import <zlib.h>
+#import <openssl/crypto.h>
 #import "AppDelegate.h"
+#import "ARDDisplayConfiguration.h"
+#import "ARDDisplayLayout.h"
+#import "ARDMediaNegotiation.h"
+#import "ARDMediaSession.h"
+#import "ARDMiscStatusReader.h"
+#import "ARDRecordLayer.h"
+#import "ARDSessionSelectReader.h"
 #import "ByteBlockReader.h"
 #import "ClipboardCodec.h"
 #import "ConnectionWaiter.h"
@@ -141,14 +149,17 @@
 {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 
-    [socketHandler closeFile]; // release is not sufficient because the
-                               // asynchronous reading seems to keep a retain
+    if (socketHandler) {
+        [socketHandler closeFile]; // release is not sufficient because the
+                                   // asynchronous reading seems to keep a retain
+        socketHandler = nil;
+    }
     free(writeBuffer);
 }
 
 - (int)fileDescriptor
 {
-    return [socketHandler fileDescriptor];
+    return socketHandler ? [socketHandler fileDescriptor] : -1;
 }
 
 - (void)closeConnection
@@ -159,6 +170,31 @@
     [autoPasteFallbackTimer invalidate];
     autoPasteFallbackTimer = nil;
     pendingAutoPaste = NO;
+
+    if (socketHandler) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self
+                                                        name:NSFileHandleDataAvailableNotification
+                                                      object:socketHandler];
+        [socketHandler closeFile];
+        socketHandler = nil;
+    }
+    [_ardMediaSession stop];
+    _ardMediaSession = nil;
+    [rfbView clearVideoPixelBuffer];
+    _ardRecordLayer = nil;
+    _ardLoginKey = nil;
+    _ardDisplayLayout = nil;
+    _virtualDisplayActive = NO;
+    _virtualDisplayOpening = NO;
+    _highPerformanceMode = NO;
+    _highPerformanceNeedsInitialResize = NO;
+    _hasPendingMediaPorts = NO;
+    _mediaOfferInFlight = NO;
+    _awaitingAppleRekey = NO;
+    _awaitingVirtualDisplayLayout = NO;
+    _hasPendingVirtualDisplaySize = NO;
+    _appleAutoUpdateArmed = NO;
+
     [self removeMouseMovedTrackingRect];
     [rfbView setDelegate:nil];
     rfbView = nil;
@@ -220,6 +256,8 @@
 }
 
 - (int) protocolMinorVersion {
+    if (_negotiatedApple889)
+        return rfbProtocolAppleMinorVersion;
     if (serverMajorVersion > rfbProtocolMajorVersion)
         return rfbProtocolMinorVersion;
     else
@@ -240,13 +278,23 @@
     [aVersion getBytes: cStr length: 12];
     cStr[12] = '\0';
 	if (sscanf(cStr, rfbProtocolVersionFormat, &serverMajorVersion, &serverMinorVersion) < 2) {
-        [session terminateConnection: NSLocalizedString(@"NotVNC", nil)];
+        NSString *msg = ([server_ port] == 3389)
+            ? NSLocalizedString(@"RFBProtocolMismatchRDP", nil)
+            : NSLocalizedString(@"RFBProtocolMismatchGeneric", nil);
+        [session terminateConnectionWithoutReconnect:msg];
         return;
     }
 	
-    // ARD sends 889 version#, force 3.8 to match modern macOS Screen Sharing & RoyalVNCKit
-	if (serverMinorVersion == 889) {
-		serverMinorVersion = 8;
+    // ARD/macOS Screen Sharing sends 889. Echo 3.889 when connecting in ARD mode
+    // to opt into Apple extensions (Extended ServerInit capability bitmap & Curtain Mode);
+    // downgrade to 3.8 in plain VNC mode.
+	if (serverMajorVersion == 3 && serverMinorVersion == rfbProtocolAppleMinorVersion) {
+        [self setIsAppleServer:YES];
+        if ([server_ remoteProtocol] == RemoteProtocolARD) {
+            _negotiatedApple889 = YES;
+        } else {
+            serverMinorVersion = 8;
+        }
 	}
 	
 	// Detect SetDesktopSize support (RFB 3.8+)
@@ -268,7 +316,7 @@
 - (BOOL)serverSupportsSetDesktopSize
 {
     if (isAppleServer) {
-        return NO;
+        return (_virtualDisplayActive || (_virtualDisplayDesired && _serverSupportsVirtualDisplay)) && ![self viewOnly];
     }
     return _serverSupportsSetDesktopSize;
 }
@@ -316,7 +364,55 @@
 - (void)start:(ServerInitMessage*)info
 {
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBConnection start: Starting RFB session post-handshake...", self, [self fileDescriptor]);
-    rfbProtocol = [[RFBProtocol alloc] initWithConnection:self serverInfo:info];
+
+    _serverSupportsEncryption = _negotiatedApple889 &&
+                                [info hasAppleExtendedInit] &&
+                                [info supportsAppleMessageType:rfbAppleSetEncryption] &&
+                                (_ardLoginKey != nil);
+    _serverSupportsVirtualDisplay = _negotiatedApple889 &&
+                                    [info hasAppleExtendedInit] &&
+                                    [info supportsAppleMessageType:rfbAppleSetDisplayConfiguration];
+    _serverSupportsMediaStream = _negotiatedApple889 &&
+                                 [info hasAppleExtendedInit] &&
+                                 [info supportsAppleMessageType:rfbAppleMediaOffer];
+
+    ARDDisplayMode requestedDisplayMode = ARDDisplayModePhysical;
+    if ([server_ respondsToSelector:@selector(ardDisplayMode)]) {
+        requestedDisplayMode = (ARDDisplayMode)[server_ ardDisplayMode];
+    }
+
+    _virtualDisplayDesired = _negotiatedApple889 &&
+                             ![self viewOnly] &&
+                             (requestedDisplayMode == ARDDisplayModeVirtual ||
+                              requestedDisplayMode == ARDDisplayModeHighPerformance);
+
+    _highPerformanceMode = NO;
+    _highPerformanceNeedsInitialResize = NO;
+    _hasPendingMediaPorts = NO;
+    _mediaOfferInFlight = NO;
+    if (requestedDisplayMode == ARDDisplayModeHighPerformance && _negotiatedApple889 && ![self viewOnly]) {
+        if (sshTunnel != nil) {
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] SSH tunnel active: falling back from High Performance (UDP) to Virtual Display (TCP RFB).", self, [self fileDescriptor]);
+        } else if (_serverSupportsMediaStream && _serverSupportsVirtualDisplay) {
+            _highPerformanceMode = YES;
+            _highPerformanceNeedsInitialResize = YES;
+        }
+    }
+    _virtualDisplayActive = NO;
+    _virtualDisplayOpening = NO;
+    _awaitingAppleRekey = NO;
+    _awaitingVirtualDisplayLayout = NO;
+    _hasPendingVirtualDisplaySize = NO;
+    _appleAutoUpdateArmed = NO;
+    _inputGatedForVirtualDisplayDecision = NO;
+
+    if ([info pixelFormatData]) {
+        _initialPixelFormat = *[info pixelFormatData];
+    }
+
+    rfbProtocol = [[RFBProtocol alloc] initWithConnection:self
+                                               serverInfo:info
+                                        deferInitialSetup:(_serverSupportsEncryption || _highPerformanceMode)];
 
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBConnection start: Display size (%d x %d)", self, [self fileDescriptor], (int)[info size].width, (int)[info size].height);
     [self sizeDisplay:[info size] withPixelFormat:[info pixelFormatData]];
@@ -326,15 +422,112 @@
     [rfbView setDelegate:self];
     [session setupWindow];
     [session setDisplayName: [info name]];
+
+    if (_virtualDisplayDesired && !_serverSupportsVirtualDisplay) {
+        _inputGatedForVirtualDisplayDecision = YES;
+        if ([session respondsToSelector:@selector(presentVirtualDisplayUnavailablePrompt)]) {
+            [session presentVirtualDisplayUnavailablePrompt];
+        }
+    }
+
+    handshaker = nil;
+    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBConnection start: Handshaker released.", self, [self fileDescriptor]);
+
+    if (_negotiatedApple889) {
+        NSData *viewerInfo = [ARDDisplayConfiguration viewerInfoMessage];
+        NSData *setMode = [ARDDisplayConfiguration setModeMessage:[self viewOnly] ? ARDViewerModeObserve : ARDViewerModeControl];
+        [self writeBufferedBytes:(unsigned char *)[viewerInfo bytes] length:(unsigned int)[viewerInfo length]];
+        [self writeBufferedBytes:(unsigned char *)[setMode bytes] length:(unsigned int)[setMode length]];
+
+        if (_serverSupportsEncryption) {
+            _ardRecordLayer = [[ARDRecordLayer alloc] init];
+            _awaitingAppleRekey = YES;
+            NSData *encStart = [ARDDisplayConfiguration setEncryptionStartMessage];
+            [self writeBufferedBytes:(unsigned char *)[encStart bytes] length:(unsigned int)[encStart length]];
+            [self writeBuffer];
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Sent Apple prelude + SetEncryption Cmd 1; awaiting 0x44f rekey...", self, [self fileDescriptor]);
+            return;
+        }
+
+        [self writeBuffer];
+        if (_highPerformanceMode) {
+            [rfbProtocol setPixelFormat:&_initialPixelFormat];
+        }
+        [self _completeApplePostEncryptionSetup];
+        return;
+    }
+
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBConnection start: Requesting initial non-incremental update...", self, [self fileDescriptor]);
     NSSize fbSize = [frameBuffer size];
     [self requestUpdate:NSMakeRect(0, 0, fbSize.width, fbSize.height) incremental:NO];
     if (_serverSupportsSetDesktopSize && ![self viewOnly] && [session window] && ![server_ fullscreen]) {
         [self writeSetDesktopSize:[[[session window] contentView] frame].size];
     }
+}
 
-    handshaker = nil;
-    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBConnection start: Handshaker released.", self, [self fileDescriptor]);
+- (void)_completeApplePostEncryptionSetup
+{
+    if (_virtualDisplayDesired && _serverSupportsVirtualDisplay) {
+        _virtualDisplayOpening = YES;
+        _awaitingVirtualDisplayLayout = YES;
+        if (_highPerformanceMode) {
+            NSWindow *win = [session window];
+            CGFloat localScale = win ? [win backingScaleFactor] : 2.0;
+            if (localScale < 1.0) localScale = 1.0;
+            NSSize targetPt = win ? [[win contentView] frame].size : NSMakeSize(1920.0, 1080.0);
+            BOOL align16 = ([self _effectiveBandwidthProfile] == ARDMediaBandwidthProfileConstrained);
+            ARDVirtualDisplayMode mode = (targetPt.width >= 100.0 && targetPt.height >= 100.0)
+                ? [ARDDisplayConfiguration modeFittingPointSize:targetPt backingScale:localScale refreshRate:60.0 alignTo16Points:align16]
+                : [ARDDisplayConfiguration openingMode];
+            NSData *cfg = [ARDDisplayConfiguration setDisplayConfigurationMessageForMode:mode dynamic:YES];
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] High Performance: sending SetDisplayConfiguration (%ux%u pt, %ux%u px, dynamic=YES) before SetEncodings (0x3f2)...",
+                          self, [self fileDescriptor], mode.pointWidth, mode.pointHeight, mode.pixelWidth, mode.pixelHeight);
+            _highPerformanceNeedsInitialResize = NO;
+            [self writeBufferedBytes:(unsigned char *)[cfg bytes] length:(unsigned int)[cfg length]];
+            [rfbProtocol setEncodings];
+            [self writeBuffer];
+            return;
+        }
+        ARDVirtualDisplayMode opening = [ARDDisplayConfiguration openingMode];
+        NSData *cfg = [ARDDisplayConfiguration setDisplayConfigurationMessageForMode:opening dynamic:NO];
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Requesting canonical ARD Virtual Display (%ux%u @2x)...",
+                      self, [self fileDescriptor], opening.pointWidth, opening.pointHeight);
+        [self writeBufferedBytes:(unsigned char *)[cfg bytes] length:(unsigned int)[cfg length]];
+        [self writeBuffer];
+        return;
+    }
+
+    NSSize fbSize = [frameBuffer size];
+    [self requestUpdate:NSMakeRect(0, 0, fbSize.width, fbSize.height) incremental:NO];
+    [self _sendAppleAutoFramebufferUpdateForSize:fbSize];
+}
+
+- (void)_sendAppleAutoFramebufferUpdateForSize:(NSSize)fbSize
+{
+    if (!_negotiatedApple889 || fbSize.width <= 0 || fbSize.height <= 0) {
+        return;
+    }
+    uint16_t w = (uint16_t)MIN((NSInteger)fbSize.width, 65535);
+    uint16_t h = (uint16_t)MIN((NSInteger)fbSize.height, 65535);
+    NSData *autoMsg = [ARDDisplayConfiguration autoFramebufferUpdateMessageWithIntervalMicroseconds:0 width:w height:h];
+    [self writeBytes:(unsigned char *)[autoMsg bytes] length:(unsigned int)[autoMsg length]];
+    _appleAutoUpdateArmed = YES;
+}
+
+- (void)_sendVirtualDisplaySizeForCurrentWindow
+{
+    if (!_virtualDisplayActive || [self viewOnly]) {
+        return;
+    }
+    NSWindow *win = [session window];
+    if (!win) {
+        return;
+    }
+    NSSize targetPt = [[win contentView] frame].size;
+    if (targetPt.width < 100.0 || targetPt.height < 100.0) {
+        return;
+    }
+    [self writeSetDesktopSize:targetPt];
 }
 
 - (NSString*)password
@@ -372,7 +565,7 @@
 }
 
 - (void)frameBufferUpdateComplete {
-	if (! _hasManualFrameBufferUpdates)
+	if (! _hasManualFrameBufferUpdates && !_appleAutoUpdateArmed)
 		[self queueUpdateRequest];
     [self writeBuffer]; // flush buffered mouse movement, if any
     [rfbView displayIfNeededIgnoringOpacity];
@@ -413,6 +606,12 @@
         _receivedExternalResize = YES;
         lastDesktopSizeSent = newSize;
         desktopResizeAttempts = 3;
+    }
+
+    if (NSEqualSizes([frameBuffer size], newSize)) {
+        isReceivingUpdate = NO;
+        [session frameBufferUpdateComplete];
+        return;
     }
 
     [self sizeDisplay:newSize withPixelFormat:[frameBuffer pixelFormat]];
@@ -462,22 +661,53 @@
             }
             
             while(length) {
-                consumed = (unsigned int)[currentReader readBytes:bytes length:(unsigned int)length];
+                if (_ardRecordLayer && [_ardRecordLayer isInboundActive]) {
+                    NSError *recErr = nil;
+                    NSData *plain = [_ardRecordLayer openCiphertextBytes:bytes length:(NSUInteger)length error:&recErr];
+                    if (!plain) {
+                        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] ARDRecordLayer inbound failure: %@", self, [self fileDescriptor], recErr);
+                        [self terminateConnection:NSLocalizedString(@"ProtocolError", nil)];
+                        free(buf);
+                        return;
+                    }
+                    length = 0;
+                    unsigned char *pBytes = (unsigned char *)[plain bytes];
+                    NSUInteger pLen = [plain length];
+                    while (pLen > 0) {
+                        consumed = (unsigned int)[currentReader readBytes:pBytes length:(unsigned int)pLen];
+                        if (consumed == 0) {
+                            DiagnosticLog(DiagnosticLogLevelBasic, @"Reader %@ consumed 0 bytes of %lu decrypted bytes remaining. Protocol error terminating connection.", NSStringFromClass([currentReader class]), (unsigned long)pLen);
+                            [self terminateConnection:NSLocalizedString(@"ProtocolError", nil)];
+                            free(buf);
+                            return;
+                        }
+                        pLen -= consumed;
+                        pBytes += consumed;
+                        if (isReceivingUpdate)
+                            bytesReceived += consumed;
+                        if (currentReader == nil) {
+                            free(buf);
+                            return;
+                        }
+                    }
+                } else {
+                    consumed = (unsigned int)[currentReader readBytes:bytes length:(unsigned int)length];
 
-                if (consumed == 0) {
-                    DiagnosticLog(DiagnosticLogLevelBasic, @"Reader %@ consumed 0 bytes of %ld bytes remaining. Protocol error terminating connection.", NSStringFromClass([currentReader class]), (long)length);
-                    [self terminateConnection: NSLocalizedString(@"ProtocolError", nil)];
-                    free(buf);
-                    return;
-                }
+                    if (consumed == 0) {
+                        DiagnosticLog(DiagnosticLogLevelBasic, @"Reader %@ consumed 0 bytes of %ld bytes remaining. Protocol error terminating connection.", NSStringFromClass([currentReader class]), (long)length);
+                        [self terminateConnection: NSLocalizedString(@"ProtocolError", nil)];
+                        free(buf);
+                        return;
+                    }
 
-                length -= consumed;
-                bytes += consumed;
-                if (isReceivingUpdate)
-                    bytesReceived += consumed;
-                if (currentReader == nil) {
-                    free(buf);
-                    return;
+                    length -= consumed;
+                    bytes += consumed;
+                    if (isReceivingUpdate)
+                        bytesReceived += consumed;
+                    if (currentReader == nil) {
+                        free(buf);
+                        return;
+                    }
                 }
             }
         } while (-[startTime timeIntervalSinceNow] < 0.05);
@@ -529,6 +759,9 @@
 
 - (void)requestUpdate:(NSRect)frame incremental:(BOOL)aFlag
 {
+    if (_awaitingAppleRekey || _awaitingVirtualDisplayLayout) {
+        return;
+    }
     rfbFramebufferUpdateRequestMsg	msg;
     memset(&msg, 0, sizeof(msg));
 
@@ -593,6 +826,9 @@
 
 - (void)mouseAt:(NSPoint)thePoint buttons:(unsigned int)mask
 {
+    if (_inputGatedForVirtualDisplayDecision)
+        return;
+
     rfbPointerEventMsg  msg;
 
     msg.type = rfbPointerEvent;
@@ -620,6 +856,9 @@
 
 - (void)mouseClickedAt:(NSPoint)thePoint buttons:(unsigned int)mask
 {
+    if (_inputGatedForVirtualDisplayDecision)
+        return;
+
     // @@ Send clipboard before sending middle mouse down
     if (mask & rfbButton2Mask)
     {
@@ -640,6 +879,9 @@
 
 - (void)sendModifier:(unsigned int)m pressed: (BOOL)pressed
 {
+    if (_inputGatedForVirtualDisplayDecision)
+        return;
+
 	/*NSString *modifierStr =nil;
 	switch (m)
 	{
@@ -687,6 +929,9 @@
 /* --------------------------------------------------------------------------------- */
 - (void)sendKey:(unichar)c pressed:(BOOL)pressed
 {
+    if (_inputGatedForVirtualDisplayDecision)
+        return;
+
     rfbKeyEventMsg msg;
     unsigned int keysym = 0;
 
@@ -761,6 +1006,9 @@
 /* Send a raw (RFB) key code. Used for simulated key sequences. */
 - (void)sendKeyCode: (CARD32)key pressed: (BOOL)pressed
 {
+    if (_inputGatedForVirtualDisplayDecision)
+        return;
+
     rfbKeyEventMsg msg;
 	
     msg.type = rfbKeyEvent;
@@ -820,7 +1068,7 @@
 
 - (BOOL)pasteFromPasteboard:(NSPasteboard*)pb
 {
-    if ([server_ viewOnly])
+    if ([server_ viewOnly] || _inputGatedForVirtualDisplayDecision)
         return NO;
 
     if (serverSupportsExtendedClipboard)
@@ -921,6 +1169,412 @@ static NSData *compressZlib(NSData *uncompressedData) {
     isAppleServer = flag;
     if (isAppleServer) {
         _serverSupportsSetDesktopSize = NO;
+    }
+}
+
+- (BOOL)negotiatedApple889
+{
+    return _negotiatedApple889;
+}
+
+- (CGFloat)remoteBackingScale
+{
+    return _remoteBackingScale;
+}
+
+- (void)setRemoteBackingScale:(CGFloat)scale
+{
+    _remoteBackingScale = (scale > 0.0) ? scale : 0.0;
+}
+
+- (NSData *)ardLoginKey
+{
+    return _ardLoginKey;
+}
+
+- (void)setArdLoginKey:(NSData *)loginKey
+{
+    _ardLoginKey = [loginKey copy];
+}
+
+- (BOOL)serverSupportsVirtualDisplay
+{
+    return _serverSupportsVirtualDisplay;
+}
+
+- (BOOL)isVirtualDisplayActive
+{
+    return _virtualDisplayActive;
+}
+
+- (BOOL)inputGatedForVirtualDisplayDecision
+{
+    return _inputGatedForVirtualDisplayDecision;
+}
+
+- (void)setInputGatedForVirtualDisplayDecision:(BOOL)gated
+{
+    _inputGatedForVirtualDisplayDecision = gated;
+}
+
+- (void)promptForSessionSelectWithOffer:(ARDSessionSelectOffer *)offer
+                     previouslyDeclined:(BOOL)declined
+                             completion:(void (^)(BOOL cancelled, uint8_t selectedCommand))completion
+{
+    if ([session respondsToSelector:@selector(presentSessionSelectPromptForConsoleUser:commands:previouslyDeclined:completion:)]) {
+        [session presentSessionSelectPromptForConsoleUser:offer.consoleUser
+                                                 commands:offer.commands
+                                       previouslyDeclined:declined
+                                               completion:completion];
+    } else if (completion) {
+        completion(YES, 0);
+    }
+}
+
+- (void)handleAppleRekeyData:(NSData *)rekeyData
+{
+    if (!_ardRecordLayer || !_ardLoginKey) {
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Received unexpected 0x44f rekey without login key.", self, [self fileDescriptor]);
+        return;
+    }
+    if ([_ardRecordLayer isInboundActive]) {
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Received mid-session 0x44f rekey; closing cleanly.", self, [self fileDescriptor]);
+        [self terminateConnection:NSLocalizedString(@"ServerClosed", nil)];
+        return;
+    }
+
+    NSError *err = nil;
+    if (![_ardRecordLayer installRekeyPayload:rekeyData loginKey:_ardLoginKey error:&err]) {
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Failed to install ARD rekey: %@", self, [self fileDescriptor], err);
+        [self terminateConnection:NSLocalizedString(@"ProtocolError", nil)];
+        return;
+    }
+
+    // Server switches its TX cipher immediately after sending the 0x44f rekey rectangle.
+    [_ardRecordLayer activateInbound];
+
+    // Flush any cleartext buffer, send SetEncryption Cmd 2 in cleartext, then switch client TX to encrypted.
+    [self writeBuffer];
+    NSData *enableInbound = [ARDDisplayConfiguration setEncryptionEnableInboundMessage];
+    [self writeBytes:(unsigned char *)[enableInbound bytes] length:(unsigned int)[enableInbound length]];
+    [_ardRecordLayer activateOutbound];
+    _awaitingAppleRekey = NO;
+
+    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] ARD Record Layer ACTIVE (gen=%u). Sending encrypted setup...",
+                  self, [self fileDescriptor], [_ardRecordLayer generation]);
+
+    if (_highPerformanceMode) {
+        // High Performance requires SetDisplayConfiguration (dynamic=YES) BEFORE SetEncodings (0x3f2 first).
+        [rfbProtocol setPixelFormat:&_initialPixelFormat];
+        [self _completeApplePostEncryptionSetup];
+    } else {
+        [rfbProtocol sendInitialSetupWithPixelFormat:&_initialPixelFormat];
+        [self _completeApplePostEncryptionSetup];
+    }
+}
+
+- (void)handleAppleDisplayLayout:(ARDDisplayLayout *)layout
+{
+    BOOL isFirstLayout = (_ardDisplayLayout == nil);
+    _ardDisplayLayout = layout;
+    CGFloat reportedScale = layout.effectiveBackingScale;
+    if (reportedScale >= 1.0 && reportedScale <= 4.0) {
+        _remoteBackingScale = reportedScale;
+    }
+
+    NSSize newSize = NSMakeSize((CGFloat)layout.framebufferWidth, (CGFloat)layout.framebufferHeight);
+    NSSize currentSize = [frameBuffer size];
+    BOOL sizeChanged = (fabs(newSize.width - currentSize.width) > 0.5 ||
+                        fabs(newSize.height - currentSize.height) > 0.5);
+
+    DiagnosticLog(DiagnosticLogLevelBasic,
+                  @"[Conn %p fd=%d] AppleDisplayLayout (0x451): fb=%.0fx%.0f, density=%.1fx, flags=0x%02X (virtual=%@, console=%@, lock=%@, login=%@)",
+                  self, [self fileDescriptor],
+                  newSize.width, newSize.height, (double)_remoteBackingScale,
+                  (unsigned int)layout.flags,
+                  layout.isOnVirtualDisplay ? @"YES" : @"NO",
+                  layout.isOnConsole ? @"YES" : @"NO",
+                  layout.isLockScreen ? @"YES" : @"NO",
+                  layout.isLoginWindow ? @"YES" : @"NO");
+
+    BOOL justActivatedVirtualDisplay = (_virtualDisplayOpening && layout.isOnVirtualDisplay);
+    if (justActivatedVirtualDisplay) {
+        _virtualDisplayOpening = NO;
+        _virtualDisplayActive = YES;
+        _awaitingVirtualDisplayLayout = NO;
+        if ([session respondsToSelector:@selector(ardVirtualDisplayStateDidChange)]) {
+            [session ardVirtualDisplayStateDidChange];
+        }
+    }
+
+    if (sizeChanged && newSize.width > 0 && newSize.height > 0) {
+        if (NSEqualSizes([frameBuffer size], newSize)) {
+        isReceivingUpdate = NO;
+        [session frameBufferUpdateComplete];
+        return;
+    }
+
+    [self sizeDisplay:newSize withPixelFormat:[frameBuffer pixelFormat]];
+        [rfbProtocol setFrameBuffer:frameBuffer];
+        [session resize:newSize];
+    } else if (_virtualDisplayActive && newSize.width > 0 && newSize.height > 0) {
+        // Density may have changed (e.g. 2x -> 1x) even if pixel dimensions didn't.
+        [session resize:newSize];
+    }
+
+    if (justActivatedVirtualDisplay) {
+        if (_highPerformanceMode) {
+            // In High Performance mode, wait for 0x3f2 ports + answer before applying window size.
+            [self _sendAppleAutoFramebufferUpdateForHighPerformance];
+            [self _trySendMediaOfferIfReady];
+            return;
+        }
+        [self requestUpdate:NSMakeRect(0, 0, newSize.width, newSize.height) incremental:NO];
+        [self _sendAppleAutoFramebufferUpdateForSize:newSize];
+        // Apply window-matched dynamic resolution now that the canonical virtual display exists.
+        [self _sendVirtualDisplaySizeForCurrentWindow];
+        return;
+    }
+
+    if (_awaitingVirtualDisplayLayout) {
+        _awaitingVirtualDisplayLayout = NO;
+    }
+
+    if (_highPerformanceMode) {
+        [self _sendAppleAutoFramebufferUpdateForHighPerformance];
+        [self _trySendMediaOfferIfReady];
+        return;
+    }
+
+    // Request a full non-incremental frame before re-arming AutoFrameBufferUpdate
+    // on the first layout or whenever display geometry changes (matches Screen Sharing.app).
+    if (isFirstLayout || sizeChanged) {
+        [self requestUpdate:NSMakeRect(0, 0, newSize.width, newSize.height) incremental:NO];
+    }
+    [self _sendAppleAutoFramebufferUpdateForSize:newSize];
+
+    if (_hasPendingVirtualDisplaySize && _virtualDisplayActive) {
+        NSSize queuedSize = _pendingVirtualDisplaySize;
+        _hasPendingVirtualDisplaySize = NO;
+        [self writeSetDesktopSize:queuedSize];
+    }
+}
+
+- (void)_sendAppleAutoFramebufferUpdateForHighPerformance
+{
+    if (!_negotiatedApple889) return;
+    // Arm 1/s on 1x1 pixel so cursor updates stay alive while the UDP media stream carries video.
+    NSData *autoMsg = [ARDDisplayConfiguration autoFramebufferUpdateMessageWithIntervalMicroseconds:1000000u width:1 height:1];
+    [self writeBytes:(unsigned char *)[autoMsg bytes] length:(unsigned int)[autoMsg length]];
+    _appleAutoUpdateArmed = YES;
+}
+
+- (BOOL)wantsAppleMediaStream
+{
+    return _highPerformanceMode;
+}
+
+- (BOOL)isHighPerformanceActive
+{
+    return _highPerformanceMode && _virtualDisplayActive;
+}
+
+- (BOOL)isRemoteAudioMuted
+{
+    return [_ardMediaSession isAudioMuted];
+}
+
+- (void)setRemoteAudioMuted:(BOOL)muted
+{
+    [_ardMediaSession setAudioMuted:muted];
+}
+
+- (ARDMediaBandwidthProfile)_effectiveBandwidthProfile
+{
+    if ([server_ respondsToSelector:@selector(ardQualityMode)] &&
+        (ARDQualityMode)[server_ ardQualityMode] == ARDQualityModeFast) {
+        return ARDMediaBandwidthProfileConstrained;
+    }
+    return ARDMediaBandwidthProfileFull;
+}
+
+- (uint16_t)_effectiveMaxBitrateKbps
+{
+    if (![server_ respondsToSelector:@selector(ardQualityMode)]) {
+        return 60000;
+    }
+    switch ((ARDQualityMode)[server_ ardQualityMode]) {
+        case ARDQualityModeHigh:
+            return 40000;
+        case ARDQualityModeBalanced:
+            return 20000;
+        case ARDQualityModeFast:
+            return 6000;
+        case ARDQualityModeProfile:
+        default:
+            return 60000;
+    }
+}
+
+- (void)handleAppleMediaStreamData:(NSData *)mediaData
+{
+    ARDMediaReply *reply = [ARDMediaReply replyWithPayloadData:mediaData];
+    if (!reply) {
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Unparseable 0x3f2 media reply (%lu bytes).",
+                      self, [self fileDescriptor], (unsigned long)[mediaData length]);
+        return;
+    }
+
+    switch (reply.kind) {
+        case ARDMediaReplyKindPorts:
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] High Performance 0x3f2 Ports: audio=%u, video=%u, hdr=%@",
+                          self, [self fileDescriptor], (unsigned)reply.audioPort, (unsigned)reply.videoPort, reply.videoIsHDR ? @"YES" : @"NO");
+            if (_mediaOfferInFlight) {
+                return; // Mac occasionally repeats port announcement while offer is outstanding
+            }
+            _pendingAudioPort = reply.audioPort;
+            _pendingVideoPort = reply.videoPort;
+            _hasPendingMediaPorts = YES;
+            [self _trySendMediaOfferIfReady];
+            break;
+
+        case ARDMediaReplyKindAnswer:
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] High Performance 0x3f2 Answer received (%lu video leg(s)). Starting UDP stream...",
+                          self, [self fileDescriptor], (unsigned long)reply.answerVideoLegs);
+            _mediaOfferInFlight = NO;
+            [_ardMediaSession handleMediaAnswer];
+            if (_highPerformanceNeedsInitialResize) {
+                _highPerformanceNeedsInitialResize = NO;
+                [self _sendVirtualDisplaySizeForCurrentWindow];
+            } else if (_hasPendingVirtualDisplaySize && _virtualDisplayActive) {
+                NSSize queuedSize = _pendingVirtualDisplaySize;
+                _hasPendingVirtualDisplaySize = NO;
+                [self writeSetDesktopSize:queuedSize];
+            }
+            break;
+
+        case ARDMediaReplyKindFailure:
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] High Performance 0x3f2 Failure (reason=%ld, kind=%u, sub=%u). Falling back to Virtual Display (TCP).",
+                          self, [self fileDescriptor], (long)reply.failureReason, (unsigned)reply.failureKind, (unsigned)reply.failureSubCode);
+            [self _fallbackFromHighPerformanceToVirtualTCP];
+            break;
+
+        default:
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Unknown 0x3f2 media reply type=%u.", self, [self fileDescriptor], (unsigned)reply.rawType);
+            break;
+    }
+}
+
+- (void)_trySendMediaOfferIfReady
+{
+    if (!_highPerformanceMode || !_virtualDisplayActive || !_hasPendingMediaPorts || _mediaOfferInFlight || !_ardDisplayLayout) {
+        return;
+    }
+    int tcpFD = [self fileDescriptor];
+    if (tcpFD < 0) return;
+
+    if (!_ardMediaSession) {
+        _ardMediaSession = [[ARDMediaSession alloc] initWithSessionID:[NSUUID UUID]];
+        __weak RFBConnection *weakSelf = self;
+        _ardMediaSession.onVideoFrame = ^(CVPixelBufferRef pixelBuffer) {
+            RFBConnection *strongSelf = weakSelf;
+            if (!strongSelf || !strongSelf->_highPerformanceMode) return;
+            [strongSelf->rfbView presentVideoPixelBuffer:pixelBuffer];
+        };
+        _ardMediaSession.onFirstVideoFrame = ^{
+            RFBConnection *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] High Performance UDP HEVC stream rendering!", strongSelf, [strongSelf fileDescriptor]);
+            if ([strongSelf->session respondsToSelector:@selector(ardVirtualDisplayStateDidChange)]) {
+                [strongSelf->session ardVirtualDisplayStateDidChange];
+            }
+        };
+        _ardMediaSession.onStartupTimeout = ^{
+            RFBConnection *strongSelf = weakSelf;
+            if (!strongSelf || !strongSelf->_highPerformanceMode) return;
+            [strongSelf _fallbackFromHighPerformanceToVirtualTCP];
+        };
+    }
+
+    uint16_t w = (uint16_t)MIN(_ardDisplayLayout.framebufferWidth, 65535);
+    uint16_t h = (uint16_t)MIN(_ardDisplayLayout.framebufferHeight, 65535);
+    ARDMediaBandwidthProfile profile = [self _effectiveBandwidthProfile];
+    uint16_t maxKbps = [self _effectiveMaxBitrateKbps];
+
+    NSData *offer = [_ardMediaSession prepareOfferForTCPFileDescriptor:tcpFD
+                                                             audioPort:_pendingAudioPort
+                                                             videoPort:_pendingVideoPort
+                                                            videoWidth:w
+                                                           videoHeight:h
+                                                      bandwidthProfile:profile
+                                                        maxBitrateKbps:maxKbps];
+    _hasPendingMediaPorts = NO;
+    if (!offer) {
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Failed to bind/prepare UDP media offer; falling back to Virtual Display (TCP).", self, [self fileDescriptor]);
+        [self _fallbackFromHighPerformanceToVirtualTCP];
+        return;
+    }
+
+    _mediaOfferInFlight = YES;
+    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Sending High Performance 0x1c MediaOffer (%lu bytes, %ux%u, mode=%u)...",
+                  self, [self fileDescriptor], (unsigned long)[offer length], (unsigned)w, (unsigned)h, (unsigned)profile);
+    [self writeBytes:(unsigned char *)[offer bytes] length:(unsigned int)[offer length]];
+}
+
+- (void)_fallbackFromHighPerformanceToVirtualTCP
+{
+    if (!_highPerformanceMode) return;
+    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Switching from High Performance (UDP) to Virtual Display (TCP RFB)...", self, [self fileDescriptor]);
+    _highPerformanceMode = NO;
+    _highPerformanceNeedsInitialResize = NO;
+    _hasPendingMediaPorts = NO;
+    _mediaOfferInFlight = NO;
+    _awaitingVirtualDisplayLayout = NO;
+    _appleAutoUpdateArmed = NO;
+    [_ardMediaSession stop];
+    _ardMediaSession = nil;
+    [rfbView clearVideoPixelBuffer];
+
+    if ([session respondsToSelector:@selector(ardVirtualDisplayStateDidChange)]) {
+        [session ardVirtualDisplayStateDidChange];
+    }
+
+    // Re-send SetEncodings without 0x3f2 so macOS resumes TCP ZRLE/Zlib framebuffer updates.
+    [rfbProtocol setEncodings];
+    [self writeBuffer];
+    NSSize fbSize = [frameBuffer size];
+    [self requestUpdate:NSMakeRect(0, 0, fbSize.width, fbSize.height) incremental:NO];
+    [self _sendAppleAutoFramebufferUpdateForSize:fbSize];
+
+    __weak RFBConnection *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(350 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+        RFBConnection *strongSelf = weakSelf;
+        if (!strongSelf || strongSelf->_highPerformanceMode || strongSelf->_awaitingVirtualDisplayLayout) return;
+        NSSize curSize = [strongSelf->frameBuffer size];
+        if (curSize.width > 0 && curSize.height > 0) {
+            [strongSelf requestUpdate:NSMakeRect(0, 0, curSize.width, curSize.height) incremental:NO];
+        }
+    });
+}
+
+- (void)handleAppleMiscStatus:(uint16_t)command
+{
+    switch (command) {
+        case ARDMiscStatusHeartbeat:
+        case ARDMiscStatusPointerHidden:
+        case ARDMiscStatusPointerShown:
+        case 13: // busy cursor start
+        case 14: // busy cursor stop
+            DiagnosticLog(DiagnosticLogLevelVerbose, @"[Conn %p fd=%d] ARD MiscStatus: command=%u", self, [self fileDescriptor], (unsigned)command);
+            return;
+        default:
+            break;
+    }
+    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] ARD MiscStatus: command=%u", self, [self fileDescriptor], (unsigned)command);
+    if (command == ARDMiscStatusUserSessionChanged && _virtualDisplayActive) {
+        // Login/logout transitions drop the virtual display to the physical display; re-request it.
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] User session changed while in Virtual Display mode; re-requesting Virtual Display.", self, [self fileDescriptor]);
+        [self _sendVirtualDisplaySizeForCurrentWindow];
     }
 }
 
@@ -1103,7 +1757,7 @@ static NSData *compressZlib(NSData *uncompressedData) {
 
 - (void)sendPasteboardToServer:(NSPasteboard *)pb force:(BOOL)force
 {
-    if (handshaker != nil || [server_ viewOnly]) {
+    if (handshaker != nil || [server_ viewOnly] || _inputGatedForVirtualDisplayDecision) {
         return;
     }
 
@@ -1184,6 +1838,19 @@ static NSData *compressZlib(NSData *uncompressedData) {
 
 - (void)reallyWriteBytes:(unsigned char*)bytes length:(unsigned int)length
 {
+    NSData *sealedData = nil;
+    if (_ardRecordLayer && [_ardRecordLayer isOutboundActive]) {
+        NSError *recErr = nil;
+        sealedData = [_ardRecordLayer sealPlaintextBytes:bytes length:length error:&recErr];
+        if (!sealedData) {
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] ARDRecordLayer outbound failure: %@", self, [self fileDescriptor], recErr);
+            [self terminateConnection:NSLocalizedString(@"ProtocolError", nil)];
+            return;
+        }
+        bytes = (unsigned char *)[sealedData bytes];
+        length = (unsigned int)[sealedData length];
+    }
+
     int result;
     int written = 0;
 
@@ -1266,10 +1933,57 @@ static NSData *compressZlib(NSData *uncompressedData) {
 
 - (void)writeSetDesktopSize:(NSSize)size
 {
+    if (isAppleServer) {
+        if (!_virtualDisplayActive || [self viewOnly]) {
+            return;
+        }
+        if (_awaitingVirtualDisplayLayout || _mediaOfferInFlight) {
+            // Keep at most one 0x1d display change or media offer in flight at a time.
+            _pendingVirtualDisplaySize = size;
+            _hasPendingVirtualDisplaySize = YES;
+            return;
+        }
+
+        NSDate *now = [NSDate date];
+        if (NSEqualSizes(size, lastDesktopSizeSent) &&
+            lastDesktopSizeTime != nil &&
+            [now timeIntervalSinceDate:lastDesktopSizeTime] < 0.25) {
+            return;
+        }
+
+        CGFloat localScale = [[session window] backingScaleFactor];
+        if (localScale < 1.0) localScale = 1.0;
+        double refresh = _highPerformanceMode ? 60.0 : 30.0;
+        BOOL align16 = _highPerformanceMode && ([self _effectiveBandwidthProfile] == ARDMediaBandwidthProfileConstrained);
+        ARDVirtualDisplayMode mode = [ARDDisplayConfiguration modeFittingPointSize:size
+                                                                      backingScale:localScale
+                                                                       refreshRate:refresh
+                                                                   alignTo16Points:align16];
+
+        // Disarm AutoFrameBufferUpdate to 1x1 and pause FramebufferUpdateRequests until
+        // the new 0x451 layout arrives, preventing ScreensharingAgent shrink-race crashes.
+        _awaitingVirtualDisplayLayout = YES;
+        _appleAutoUpdateArmed = NO;
+        NSData *disarm = [ARDDisplayConfiguration autoFramebufferUpdateMessageWithIntervalMicroseconds:UINT32_MAX width:1 height:1];
+        NSData *cfg = [ARDDisplayConfiguration setDisplayConfigurationMessageForMode:mode dynamic:YES];
+        DiagnosticLog(DiagnosticLogLevelBasic,
+                      @"[Conn %p fd=%d] Sending ARD SetDisplayConfiguration (0x1d): %ux%u pt (%ux%u px, dynamic=YES)",
+                      self, [self fileDescriptor], mode.pointWidth, mode.pointHeight, mode.pixelWidth, mode.pixelHeight);
+        [self writeBufferedBytes:(unsigned char *)[disarm bytes] length:(unsigned int)[disarm length]];
+        [self writeBufferedBytes:(unsigned char *)[cfg bytes] length:(unsigned int)[cfg length]];
+        [self writeBuffer];
+
+        _receivedExternalResize = NO;
+        lastDesktopSizeSent = size;
+        lastDesktopSizeSentTimestamp = [NSDate timeIntervalSinceReferenceDate];
+        lastDesktopSizeTime = now;
+        return;
+    }
+
     rfbSetDesktopSizeMsg msg;
     rfbScreenLayout screen;
 
-    if (isAppleServer || !_serverSupportsSetDesktopSize) {
+    if (!_serverSupportsSetDesktopSize) {
         return;
     }
 

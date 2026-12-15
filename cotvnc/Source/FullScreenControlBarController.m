@@ -112,6 +112,7 @@ static const NSTimeInterval kAutoCollapseDelay = 4.0;
 @property (nonatomic, assign) BOOL isCurrentSession;
 @property (nonatomic, assign) BOOL isActiveSession;
 @property (nonatomic, assign) BOOL isHighlightedState;
+@property (nonatomic, assign) BOOL isDisabledState;
 @property (nonatomic, assign) BOOL isCollapsedPill;
 @property (nonatomic, assign) BOOL isVerticalCollapsedPill;
 @property (nonatomic, assign) BOOL isCompactButton;
@@ -442,7 +443,7 @@ static const NSTimeInterval kAutoCollapseDelay = 4.0;
                                     imgSize.height);
         NSImage *whiteIcon = [NSImage imageWithSize:imgSize flipped:NO drawingHandler:^BOOL(NSRect dstRect) {
             [srcImage drawInRect:dstRect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
-            [[NSColor colorWithWhite:1.0 alpha:0.95] setFill];
+            [[NSColor colorWithWhite:1.0 alpha:(self.isDisabledState ? 0.35 : 0.95)] setFill];
             NSRectFillUsingOperation(dstRect, NSCompositingOperationSourceIn);
             return YES;
         }];
@@ -497,6 +498,9 @@ static const NSTimeInterval kAutoCollapseDelay = 4.0;
 
 - (void)mouseDown:(NSEvent *)event
 {
+    if (self.isDisabledState) {
+        return;
+    }
     _trackingPress = YES;
     _didDrag = NO;
     _isPressed = YES;
@@ -947,6 +951,7 @@ static const NSTimeInterval kAutoCollapseDelay = 4.0;
     if (!_panel) {
         return;
     }
+
     BOOL autoCollapse = [[PrefController sharedController] autoCollapseFullScreenControlBar];
     BOOL isPinned = !autoCollapse;
     _pinButton.isHighlightedState = isPinned;
@@ -1017,6 +1022,18 @@ static const NSTimeInterval kAutoCollapseDelay = 4.0;
             }
         }
     }
+
+    [connectedSessions sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(Session *a, Session *b) {
+        NSString *la = [a switcherDisplayTitle];
+        if (!la || [la length] == 0) {
+            la = @"Session";
+        }
+        NSString *lb = [b switcherDisplayTitle];
+        if (!lb || [lb length] == 0) {
+            lb = @"Session";
+        }
+        return [la caseInsensitiveCompare:lb];
+    }];
 
     const CGFloat itemSpacing = 6.0;
     const CGFloat verticalPillWidth = kBarVerticalExpandedWidth - 16.0;
@@ -1180,8 +1197,9 @@ static const NSTimeInterval kAutoCollapseDelay = 4.0;
     CGFloat maxAllowedW = MAX(kBarMinExpandedWidth, MIN(screenW - (kBarScreenMargin * 2.0), kBarMaxExpandedWidth));
 
     CGFloat stackW = NSWidth(_sessionStripView.frame);
-    // Left grip/pad (16) + conn (30) + gap (8) + scroll + gap (8) + 3 utility btns (30*3 + 6*2) + right pad (10)
-    CGFloat chromeW = 16.0 + 30.0 + 8.0 + 8.0 + 102.0 + 10.0;
+    CGFloat utilityW = (30.0 * 3.0 + 6.0 * 2.0);
+    // Left grip/pad (16) + conn (30) + gap (8) + scroll + gap (8) + utility btns + right pad (10)
+    CGFloat chromeW = 16.0 + 30.0 + 8.0 + 8.0 + utilityW + 10.0;
     CGFloat idealW = chromeW + stackW;
     CGFloat finalW = MAX(kBarMinExpandedWidth, MIN(maxAllowedW, idealW));
     return NSMakeSize(finalW, kBarExpandedHeight);
@@ -1200,12 +1218,17 @@ static const NSTimeInterval kAutoCollapseDelay = 4.0;
 
         CGFloat btnSize = 28.0;
         CGFloat btnSpacing = 6.0;
+        CGFloat btnCount = 4.0;
         CGFloat rowY = barSize.height - 16.0 - btnSize;
-        CGFloat startX = floor((barSize.width - (btnSize * 4.0 + btnSpacing * 3.0)) * 0.5);
-        _connectionsButton.frame = NSMakeRect(startX, rowY, btnSize, btnSize);
-        _pinButton.frame = NSMakeRect(startX + (btnSize + btnSpacing) * 1.0, rowY, btnSize, btnSize);
-        _exitFullScreenButton.frame = NSMakeRect(startX + (btnSize + btnSpacing) * 2.0, rowY, btnSize, btnSize);
-        _collapseButton.frame = NSMakeRect(startX + (btnSize + btnSpacing) * 3.0, rowY, btnSize, btnSize);
+        CGFloat startX = floor((barSize.width - (btnSize * btnCount + btnSpacing * (btnCount - 1.0))) * 0.5);
+        CGFloat xPos = startX;
+        _connectionsButton.frame = NSMakeRect(xPos, rowY, btnSize, btnSize);
+        xPos += btnSize + btnSpacing;
+        _pinButton.frame = NSMakeRect(xPos, rowY, btnSize, btnSize);
+        xPos += btnSize + btnSpacing;
+        _exitFullScreenButton.frame = NSMakeRect(xPos, rowY, btnSize, btnSize);
+        xPos += btnSize + btnSpacing;
+        _collapseButton.frame = NSMakeRect(xPos, rowY, btnSize, btnSize);
 
         _verticalUtilitySeparator.hidden = NO;
         _verticalUtilitySeparator.frame = NSMakeRect(10.0, rowY - 7.0, barSize.width - 20.0, 1.0);
@@ -1229,8 +1252,10 @@ static const NSTimeInterval kAutoCollapseDelay = 4.0;
     _exitFullScreenButton.frame = NSMakeRect(NSMinX(_collapseButton.frame) - 6.0 - 30.0, y, 30.0, kBarPillHeight);
     _pinButton.frame = NSMakeRect(NSMinX(_exitFullScreenButton.frame) - 6.0 - 30.0, y, 30.0, kBarPillHeight);
 
+    CGFloat rightMostUtilityMinX = NSMinX(_pinButton.frame);
+
     CGFloat scrollX = NSMaxX(_connectionsButton.frame) + 8.0;
-    CGFloat scrollW = MAX(40.0, NSMinX(_pinButton.frame) - 8.0 - scrollX);
+    CGFloat scrollW = MAX(40.0, rightMostUtilityMinX - 8.0 - scrollX);
     _scrollView.frame = NSMakeRect(scrollX, y, scrollW, kBarPillHeight);
 }
 

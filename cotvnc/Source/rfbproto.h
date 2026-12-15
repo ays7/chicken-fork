@@ -167,6 +167,37 @@ typedef struct {
 #define rfbProtocolVersionFormat "RFB %03d.%03d\n"
 #define rfbProtocolMajorVersion 3
 #define rfbProtocolMinorVersion 8
+#define rfbProtocolAppleMinorVersion 889
+
+#define rfbClientInitExtendedFlag      0x80
+#define rfbClientInitSessionSelectFlag 0x40
+
+/* Apple RFB 003.889 client-to-server message types */
+#define rfbAppleSetServerScaling        0x08
+#define rfbAppleAutoFramebufferUpdate   0x09
+#define rfbAppleSetMode                 0x0a
+#define rfbAppleSetDisplay              0x0d
+#define rfbAppleEncryptedInput          0x10
+#define rfbAppleSetEncryption           0x12
+#define rfbAppleMediaOffer              0x1c
+#define rfbAppleSetDisplayConfiguration 0x1d
+#define rfbAppleViewerInfo              0x21
+
+/* Apple RFB 003.889 server-to-client message types */
+#define rfbAppleMiscStatus              0x14
+
+/* Apple RFB 003.889 encodings & pseudo-encodings */
+#define rfbEncodingAppleMediaStream     0x000003f2
+#define rfbEncodingAppleAdaptive        0x000003f3
+#define rfbEncodingAppleCursorPosition  0x0000044c
+#define rfbEncodingAppleDisplayInfo     0x0000044d
+#define rfbEncodingAppleUserInfo        0x0000044e
+#define rfbEncodingAppleRekey           0x0000044f
+#define rfbEncodingAppleCursorImage     0x00000450
+#define rfbEncodingAppleDisplayLayout   0x00000451
+#define rfbEncodingAppleVendorKeysyms   0x00000453
+#define rfbEncodingAppleKeyboardSource  0x00000455
+#define rfbEncodingAppleDeviceInfo      0x00000456
 
 typedef char rfbProtocolVersionMsg[13];	/* allow extra byte for null */
 

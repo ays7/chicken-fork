@@ -33,6 +33,12 @@
 #include <freerdp/client/cmdline.h>
 #include <freerdp/event.h>
 #include <winpr/synch.h>
+#include <sys/socket.h>
+#include <netdb.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <unistd.h>
+#include <errno.h>
 #include <winpr/input.h>
 #include <mach/mach_time.h>
 
@@ -430,6 +436,7 @@ enum {
     freerdp_settings_set_bool(settings, FreeRDP_AudioCapture, FALSE);
     freerdp_settings_set_bool(settings, FreeRDP_NetworkAutoDetect, TRUE);
     freerdp_settings_set_bool(settings, FreeRDP_SupportHeartbeatPdu, TRUE);
+    freerdp_settings_set_bool(settings, FreeRDP_SupportErrorInfoPdu, TRUE);
     freerdp_settings_set_bool(settings, FreeRDP_SupportMultitransport, FALSE);
 
     // Security negotiation
@@ -454,8 +461,87 @@ enum {
     [workerThread start];
 }
 
-- (NSString *)_userFriendlyErrorMessageForCode:(UINT32)err fallback:(const char *)errStr
+- (NSInteger)_probeRFBBannerOnHost:(NSString *)host port:(int)port
 {
+    if (!host || [host length] == 0 || port <= 0)
+        return 0;
+
+    char portBuf[16];
+    snprintf(portBuf, sizeof(portBuf), "%d", port);
+
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+
+    struct addrinfo *res = NULL;
+    if (getaddrinfo([host UTF8String], portBuf, &hints, &res) != 0 || !res)
+        return 0;
+
+    NSInteger detected = 0;
+    for (struct addrinfo *ai = res; ai != NULL && detected == 0; ai = ai->ai_next)
+    {
+        int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (fd < 0)
+            continue;
+
+        int flags = fcntl(fd, F_GETFL, 0);
+        if (flags >= 0)
+            fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+
+        int rc = connect(fd, ai->ai_addr, ai->ai_addrlen);
+        if (rc < 0 && errno != EINPROGRESS)
+        {
+            close(fd);
+            continue;
+        }
+
+        if (rc < 0)
+        {
+            struct pollfd pfd = { .fd = fd, .events = POLLOUT };
+            if (poll(&pfd, 1, 300) <= 0)
+            {
+                close(fd);
+                continue;
+            }
+            int soErr = 0;
+            socklen_t soLen = sizeof(soErr);
+            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &soLen) != 0 || soErr != 0)
+            {
+                close(fd);
+                continue;
+            }
+        }
+
+        char banner[13];
+        size_t got = 0;
+        while (got < 12)
+        {
+            struct pollfd pfd = { .fd = fd, .events = POLLIN };
+            if (poll(&pfd, 1, 300) <= 0)
+                break;
+            ssize_t n = recv(fd, banner + got, 12 - got, 0);
+            if (n <= 0)
+                break;
+            got += (size_t)n;
+        }
+        close(fd);
+
+        if (got >= 11 && strncmp(banner, "RFB 003.889", 11) == 0)
+            detected = 2;
+        else if (got >= 4 && strncmp(banner, "RFB ", 4) == 0)
+            detected = 1;
+    }
+
+    freeaddrinfo(res);
+    return detected;
+}
+
+- (NSString *)_userFriendlyErrorMessageForCode:(UINT32)err fallback:(const char *)errStr isProtocolMismatch:(BOOL *)outMismatch
+{
+    if (outMismatch)
+        *outMismatch = NO;
+
     switch (err)
     {
         case FREERDP_ERROR_CONNECT_LOGON_FAILURE:
@@ -479,6 +565,35 @@ enum {
             return NSLocalizedString(@"Your account has expired.", nil);
         case FREERDP_ERROR_CONNECT_ACCOUNT_RESTRICTION:
             return NSLocalizedString(@"Logon was denied due to an account restriction.", nil);
+        case FREERDP_ERROR_CONNECT_TRANSPORT_FAILED:
+        case FREERDP_ERROR_SECURITY_NEGO_CONNECT_FAILED:
+        case FREERDP_ERROR_TLS_CONNECT_FAILED:
+        {
+            NSString *probeHost = (sshTunnel != nil) ? @"127.0.0.1" : [server_ host];
+            int configuredPort = [server_ port] > 0 ? [server_ port] : 3389;
+            int probePort = (sshTunnel != nil) ? [sshTunnel localPort] : configuredPort;
+            NSInteger rfbKind = [self _probeRFBBannerOnHost:probeHost port:probePort];
+            if (rfbKind == 2)
+            {
+                if (outMismatch) *outMismatch = YES;
+                return NSLocalizedString(@"RDPProtocolMismatchARD", nil);
+            }
+            if (rfbKind == 1)
+            {
+                if (outMismatch) *outMismatch = YES;
+                return NSLocalizedString(@"RDPProtocolMismatchVNC", nil);
+            }
+            if (configuredPort >= 5900 && configuredPort <= 5999)
+            {
+                if (outMismatch) *outMismatch = YES;
+                return [NSString stringWithFormat:NSLocalizedString(@"RDPProtocolMismatchPort", nil), configuredPort];
+            }
+            if (err == FREERDP_ERROR_CONNECT_TRANSPORT_FAILED)
+            {
+                return [NSString stringWithFormat:NSLocalizedString(@"RDPTransportFailedHint", nil), configuredPort];
+            }
+            return errStr ? [NSString stringWithFormat:@"%s (0x%08X)", errStr, err] : @"RDP connection failed";
+        }
         default:
             return errStr ? [NSString stringWithFormat:@"%s (0x%08X)", errStr, err] : @"RDP connection failed";
     }
@@ -496,6 +611,109 @@ enum {
         default:
             return NO;
     }
+}
+
++ (RDPDisconnectDisposition)disconnectDispositionForErrorInfo:(uint32_t)errInfo
+                                                    lastError:(uint32_t)lastError
+                                              eventLoopFailed:(BOOL)eventLoopFailed
+                                              shallDisconnect:(BOOL)shallDisconnect
+                                                       reason:(NSString **)outReason
+{
+    if (outReason)
+        *outReason = nil;
+
+    uint32_t effectiveErrInfo = errInfo;
+    if ((effectiveErrInfo == ERRINFO_SUCCESS || effectiveErrInfo == ERRINFO_NONE) &&
+        GET_FREERDP_ERROR_CLASS(lastError) == FREERDP_ERROR_ERRINFO_CLASS)
+    {
+        effectiveErrInfo = GET_FREERDP_ERROR_TYPE(lastError);
+    }
+
+    switch (effectiveErrInfo)
+    {
+        case ERRINFO_LOGOFF_BY_USER:
+        case ERRINFO_RPC_INITIATED_DISCONNECT_BY_USER:
+            return RDPDisconnectDispositionCleanClose;
+
+        case ERRINFO_RPC_INITIATED_DISCONNECT:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectAdminDisconnect", nil);
+            return RDPDisconnectDispositionNotifyManualReconnect;
+
+        case ERRINFO_RPC_INITIATED_LOGOFF:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectAdminLogoff", nil);
+            return RDPDisconnectDispositionNotifyManualReconnect;
+
+        case ERRINFO_IDLE_TIMEOUT:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectIdleTimeout", nil);
+            return RDPDisconnectDispositionNotifyManualReconnect;
+
+        case ERRINFO_LOGON_TIMEOUT:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectLogonTimeout", nil);
+            return RDPDisconnectDispositionNotifyManualReconnect;
+
+        case ERRINFO_DISCONNECTED_BY_OTHER_CONNECTION:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectOtherConnection", nil);
+            return RDPDisconnectDispositionNotifyManualReconnect;
+
+        case ERRINFO_SERVER_DENIED_CONNECTION:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectDenied", nil);
+            return RDPDisconnectDispositionNotifyNoReconnect;
+
+        case ERRINFO_SERVER_INSUFFICIENT_PRIVILEGES:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectInsufficientPrivileges", nil);
+            return RDPDisconnectDispositionNotifyNoReconnect;
+
+        case ERRINFO_SERVER_FRESH_CREDENTIALS_REQUIRED:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectFreshCredentials", nil);
+            return RDPDisconnectDispositionNotifyNoReconnect;
+
+        case ERRINFO_LICENSE_INTERNAL:
+        case ERRINFO_LICENSE_NO_LICENSE_SERVER:
+        case ERRINFO_LICENSE_NO_LICENSE:
+        case ERRINFO_LICENSE_BAD_CLIENT_MSG:
+        case ERRINFO_LICENSE_HWID_DOESNT_MATCH_LICENSE:
+        case ERRINFO_LICENSE_BAD_CLIENT_LICENSE:
+        case ERRINFO_LICENSE_CANT_FINISH_PROTOCOL:
+        case ERRINFO_LICENSE_CLIENT_ENDED_PROTOCOL:
+        case ERRINFO_LICENSE_BAD_CLIENT_ENCRYPTION:
+        case ERRINFO_LICENSE_CANT_UPGRADE_LICENSE:
+        case ERRINFO_LICENSE_NO_REMOTE_CONNECTIONS:
+            if (outReason)
+                *outReason = NSLocalizedString(@"RDPDisconnectLicensingError", nil);
+            return RDPDisconnectDispositionNotifyNoReconnect;
+
+        default:
+            break;
+    }
+
+    if ((effectiveErrInfo == ERRINFO_SUCCESS || effectiveErrInfo == ERRINFO_NONE) &&
+        lastError == FREERDP_ERROR_SUCCESS &&
+        !eventLoopFailed &&
+        shallDisconnect)
+    {
+        return RDPDisconnectDispositionCleanClose;
+    }
+
+    if (outReason)
+    {
+        if (lastError != FREERDP_ERROR_SUCCESS && lastError != FREERDP_ERROR_NONE)
+        {
+            const char *errStr = freerdp_get_last_error_string(lastError);
+            if (errStr && errStr[0] != '\0')
+                *outReason = [NSString stringWithUTF8String:errStr];
+        }
+        if (!*outReason)
+            *outReason = NSLocalizedString(@"Connection closed", nil);
+    }
+    return RDPDisconnectDispositionReconnectable;
 }
 
 - (void)threadMain:(id)arg
@@ -523,7 +741,8 @@ enum {
                 });
                 return;
             }
-            NSString *reason = [self _userFriendlyErrorMessageForCode:err fallback:errStr];
+            BOOL isProtocolMismatch = NO;
+            NSString *reason = [self _userFriendlyErrorMessageForCode:err fallback:errStr isProtocolMismatch:&isProtocolMismatch];
             if ([self _isRetryableAuthError:err])
             {
                 NSString *attemptedUser = [self->username copy];
@@ -535,6 +754,11 @@ enum {
                 });
                 return;
             }
+            if (isProtocolMismatch)
+            {
+                [self performSelectorOnMainThread:@selector(notifyProtocolMismatch:) withObject:reason waitUntilDone:NO];
+                return;
+            }
             [self performSelectorOnMainThread:@selector(notifyDisconnected:) withObject:reason waitUntilDone:NO];
             return;
         }
@@ -542,17 +766,24 @@ enum {
         isConnected = YES;
         [self syncKeyboardLockState];
 
+        BOOL eventLoopFailed = NO;
         HANDLE handles[64];
         while (!shouldStop && !freerdp_shall_disconnect_context(ctx))
         {
             DWORD count = freerdp_get_event_handles(ctx, handles, 60);
             if (count == 0)
+            {
+                eventLoopFailed = YES;
                 break;
+            }
             handles[count++] = stopEvent;
 
             DWORD waitRes = WaitForMultipleObjects(count, handles, FALSE, 100);
             if (waitRes == WAIT_FAILED)
+            {
+                eventLoopFailed = YES;
                 break;
+            }
 
             if (shouldStop)
                 break;
@@ -566,14 +797,55 @@ enum {
                 UINT32 err = freerdp_get_last_error(ctx);
                 NSLog(@"[RDPConnection] freerdp_check_event_handles failed (last error 0x%08X: %s), exiting loop",
                       err, freerdp_get_last_error_string(err));
+                eventLoopFailed = YES;
                 break;
             }
         }
 
-        NSLog(@"[RDPConnection] Worker thread: loop exited, disconnecting...");
+        BOOL localStop = shouldStop;
+        BOOL shallDisconnect = freerdp_shall_disconnect_context(ctx);
+        UINT32 errInfo = freerdp_error_info(inst);
+        UINT32 lastErr = freerdp_get_last_error(ctx);
+        const char *lastErrName = freerdp_get_last_error_name(lastErr);
+        NSLog(@"[RDPConnection] Worker thread: loop exited (localStop=%d shallDisconnect=%d eventLoopFailed=%d errInfo=0x%08X lastErr=0x%08X [%s]), disconnecting...",
+              localStop, shallDisconnect, eventLoopFailed, errInfo, lastErr,
+              lastErrName ? lastErrName : "none");
         freerdp_disconnect(inst);
         isConnected = NO;
-        [self performSelectorOnMainThread:@selector(notifyDisconnected:) withObject:nil waitUntilDone:NO];
+
+        if (localStop)
+            return;
+
+        NSString *disconnectReason = nil;
+        RDPDisconnectDisposition disposition =
+            [RDPConnection disconnectDispositionForErrorInfo:errInfo
+                                                   lastError:lastErr
+                                             eventLoopFailed:eventLoopFailed
+                                             shallDisconnect:shallDisconnect
+                                                      reason:&disconnectReason];
+        switch (disposition)
+        {
+            case RDPDisconnectDispositionCleanClose:
+                [self performSelectorOnMainThread:@selector(notifyDisconnectedCleanly)
+                                       withObject:nil
+                                    waitUntilDone:NO];
+                break;
+            case RDPDisconnectDispositionNotifyManualReconnect:
+                [self performSelectorOnMainThread:@selector(notifyDisconnectedWithoutAutoReconnect:)
+                                       withObject:disconnectReason
+                                    waitUntilDone:NO];
+                break;
+            case RDPDisconnectDispositionNotifyNoReconnect:
+                [self performSelectorOnMainThread:@selector(notifyDisconnectedWithoutReconnect:)
+                                       withObject:disconnectReason
+                                    waitUntilDone:NO];
+                break;
+            case RDPDisconnectDispositionReconnectable:
+                [self performSelectorOnMainThread:@selector(notifyDisconnected:)
+                                       withObject:disconnectReason
+                                    waitUntilDone:NO];
+                break;
+        }
     }
 }
 
@@ -727,7 +999,43 @@ enum {
     NSLog(@"[RDPConnection] notifyDisconnected: %@", reason);
     if (session)
     {
-        [session terminateConnection:reason ? reason : @"Connection closed"];
+        [session terminateConnection:reason ? reason : NSLocalizedString(@"Connection closed", nil)];
+    }
+}
+
+- (void)notifyDisconnectedCleanly
+{
+    NSLog(@"[RDPConnection] notifyDisconnectedCleanly: closing session without reconnect");
+    if (session)
+    {
+        [session endSession];
+    }
+}
+
+- (void)notifyDisconnectedWithoutAutoReconnect:(NSString *)reason
+{
+    NSLog(@"[RDPConnection] notifyDisconnectedWithoutAutoReconnect: %@", reason);
+    if (session)
+    {
+        [session terminateConnectionWithoutAutoReconnect:reason ? reason : NSLocalizedString(@"Connection closed", nil)];
+    }
+}
+
+- (void)notifyDisconnectedWithoutReconnect:(NSString *)reason
+{
+    NSLog(@"[RDPConnection] notifyDisconnectedWithoutReconnect: %@", reason);
+    if (session)
+    {
+        [session terminateConnectionWithoutReconnect:reason ? reason : NSLocalizedString(@"Connection closed", nil)];
+    }
+}
+
+- (void)notifyProtocolMismatch:(NSString *)reason
+{
+    NSLog(@"[RDPConnection] notifyProtocolMismatch: %@", reason);
+    if (session)
+    {
+        [session terminateConnectionWithoutReconnect:reason ? reason : @"Connection closed"];
     }
 }
 
@@ -1353,12 +1661,10 @@ enum {
 {
     Profile *p = [server_ profile];
     if (p) return p;
-    Profile *winProf = [[ProfileDataManager sharedInstance] profileForKey:@"Windows"];
-    if (winProf) return winProf;
     return [[ProfileDataManager sharedInstance] defaultProfile];
 }
 - (EventFilter *)eventFilter { return _eventFilter; }
-- (BOOL)viewOnly { return [server_ viewOnly]; }
+- (BOOL)viewOnly { return NO; }
 
 - (Session *)session
 {
@@ -1829,6 +2135,30 @@ enum {
     }
 }
 
+static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtended)
+{
+    DWORD vk = 0;
+    BOOL extended = NO;
+    switch (keysym)
+    {
+        case XK_Control_L: vk = VK_LCONTROL; break;
+        case XK_Control_R: vk = VK_RCONTROL; extended = YES; break;
+        case XK_Alt_L:
+        case XK_Meta_L:    vk = VK_LMENU; break;
+        case XK_Alt_R:
+        case XK_Meta_R:    vk = VK_RMENU; extended = YES; break;
+        case XK_Shift_L:   vk = VK_LSHIFT; break;
+        case XK_Shift_R:   vk = VK_RSHIFT; break;
+        case XK_Super_L:   vk = VK_LWIN; extended = YES; break;
+        case XK_Super_R:   vk = VK_RWIN; extended = YES; break;
+        case XK_Caps_Lock: vk = VK_CAPITAL; break;
+        default: return NO;
+    }
+    if (outVK) *outVK = vk;
+    if (outExtended) *outExtended = extended;
+    return YES;
+}
+
 - (void)sendKeyCode:(unsigned int)key pressed:(BOOL)pressed
 {
     if (!freerdpContext || !isConnected)
@@ -1836,24 +2166,17 @@ enum {
 
     DWORD vk = 0;
     BOOL extended = NO;
-    switch (key)
+    if (!rdpModifierVKForKeysym((CARD32)key, &vk, &extended))
     {
-        case XK_Control_L: vk = VK_LCONTROL; break;
-        case XK_Control_R: vk = VK_RCONTROL; extended = YES; break;
-        case XK_Alt_L: vk = VK_LMENU; break;
-        case XK_Alt_R: vk = VK_RMENU; extended = YES; break;
-        case XK_Shift_L: vk = VK_LSHIFT; break;
-        case XK_Shift_R: vk = VK_RSHIFT; break;
-        case XK_Meta_L:
-        case XK_Super_L: vk = VK_LWIN; extended = YES; break;
-        case XK_Meta_R:
-        case XK_Super_R: vk = VK_RWIN; extended = YES; break;
-        case XK_Delete: vk = VK_DELETE; extended = YES; break;
-        case XK_Insert: vk = VK_INSERT; extended = YES; break;
-        case XK_Pause: vk = VK_PAUSE; break;
-        case XK_Escape: vk = VK_ESCAPE; break;
-        case XK_Print: vk = VK_SNAPSHOT; break;
-        default: vk = (DWORD)key; break;
+        switch (key)
+        {
+            case XK_Delete: vk = VK_DELETE; extended = YES; break;
+            case XK_Insert: vk = VK_INSERT; extended = YES; break;
+            case XK_Pause: vk = VK_PAUSE; break;
+            case XK_Escape: vk = VK_ESCAPE; break;
+            case XK_Print: vk = VK_SNAPSHOT; break;
+            default: vk = (DWORD)key; break;
+        }
     }
     DWORD vkLookup = extended ? (vk | KBDEXT) : vk;
     DWORD scancode = GetVirtualScanCodeFromVirtualKeyCode(vkLookup, 4);
@@ -2209,9 +2532,9 @@ enum {
     else if (NSEventModifierFlagControl == m)
         keysym = prof ? [prof controlKeyCode] : XK_Control_L;
     else if (NSEventModifierFlagOption == m)
-        keysym = prof ? [prof altKeyCode] : XK_Alt_L;
+        keysym = prof ? [prof altKeyCode] : XK_Meta_L;
     else if (NSEventModifierFlagCommand == m)
-        keysym = prof ? [prof commandKeyCode] : XK_Super_L;
+        keysym = prof ? [prof commandKeyCode] : XK_Alt_L;
     else if (NSEventModifierFlagCapsLock == m)
         keysym = XK_Caps_Lock;
     else
@@ -2222,23 +2545,7 @@ enum {
 
     DWORD vk = 0;
     BOOL extended = NO;
-    switch (keysym)
-    {
-        case XK_Control_L: vk = VK_LCONTROL; break;
-        case XK_Control_R: vk = VK_RCONTROL; extended = YES; break;
-        case XK_Alt_L: vk = VK_LMENU; break;
-        case XK_Alt_R: vk = VK_RMENU; extended = YES; break;
-        case XK_Shift_L: vk = VK_LSHIFT; break;
-        case XK_Shift_R: vk = VK_RSHIFT; break;
-        case XK_Meta_L:
-        case XK_Super_L: vk = VK_LWIN; extended = YES; break;
-        case XK_Meta_R:
-        case XK_Super_R: vk = VK_RWIN; extended = YES; break;
-        case XK_Caps_Lock: vk = VK_CAPITAL; break;
-        default: break;
-    }
-
-    if (vk != 0)
+    if (rdpModifierVKForKeysym(keysym, &vk, &extended) && vk != 0)
     {
         DWORD vkLookup = extended ? (vk | KBDEXT) : vk;
         DWORD scancode = GetVirtualScanCodeFromVirtualKeyCode(vkLookup, 4);

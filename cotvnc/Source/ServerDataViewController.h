@@ -33,8 +33,9 @@
 @interface ServerDataViewController : NSWindowController
                                             <ConnectionWaiterDelegate, NSControlTextEditingDelegate, ConnectionShortcutRecorderDelegate>
 {
-    IBOutlet __weak NSSegmentedControl *protocolControl;
+    IBOutlet __weak NSPopUpButton *protocolControl;
     IBOutlet __weak NSTextField *protocolLabel;
+    IBOutlet __weak NSTextField *hostLabel;
     IBOutlet __weak NSTextField *displayLabel;
     IBOutlet __weak NSTextField *display;
     IBOutlet __weak NSTextField *displayDescription;
@@ -54,6 +55,10 @@
 	IBOutlet __weak NSButton *useRetina;
 	IBOutlet __weak NSTextField *rdpScaleLabel;
 	IBOutlet __weak NSPopUpButton *rdpScalePopup;
+	IBOutlet __weak NSTextField *ardDisplayLabel;
+	IBOutlet __weak NSPopUpButton *ardDisplayPopup;
+	IBOutlet __weak NSTextField *ardQualityLabel;
+	IBOutlet __weak NSPopUpButton *ardQualityPopup;
 	IBOutlet NSButton *save;
     IBOutlet __weak NSButton *useSshTunnel;
     IBOutlet __weak NSTextField *sshHost;
@@ -97,6 +102,8 @@
 - (IBAction)useAllScreensChanged:(id)sender;
 - (IBAction)useRetinaChanged:(id)sender;
 - (IBAction)rdpScaleChanged:(id)sender;
+- (IBAction)ardDisplayModeChanged:(id)sender;
+- (IBAction)ardQualityChanged:(id)sender;
 - (IBAction)useSshTunnelChanged:(id)sender;
 - (IBAction)sshHostChanged:(id)sender;
 - (IBAction)useShortcutChanged:(id)sender;

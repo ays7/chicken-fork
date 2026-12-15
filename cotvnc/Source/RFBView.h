@@ -16,6 +16,7 @@
  *
  */
 
+#import <CoreVideo/CoreVideo.h>
 #import <QuartzCore/QuartzCore.h>
 #import "FrameBuffer.h"
 #import "RemoteConnection.h"
@@ -31,6 +32,7 @@
     NSCursor        *_serverCursor; // cursor sent by server, if any
     NSTrackingArea  *_cursorTrackingArea;
     FrameBuffer     *fbuf;
+    CVPixelBufferRef _videoPixelBuffer;
     NSColor         *tint;
     BOOL            drawTint;
     NSPoint         _monitorOrigin;
@@ -39,6 +41,8 @@
 }
 
 - (void)setFrameBuffer:(id)aBuffer;
+- (void)presentVideoPixelBuffer:(CVPixelBufferRef)pixelBuffer;
+- (void)clearVideoPixelBuffer;
 - (void)setDelegate:(id<RemoteConnection>)delegate;
 - (id<RemoteConnection>)delegate;
 - (void)drawRect:(NSRect)aRect;

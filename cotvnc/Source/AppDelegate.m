@@ -375,8 +375,6 @@
             [server setUsername:user];
         }
 
-        [server setProfileName:@"Windows"];
-
         // Look up saved server in ServerDataManager to see if credentials or profile exist
         ServerDataManager *sdm = [ServerDataManager sharedInstance];
         for (NSString *name in [sdm sortedServerNames])

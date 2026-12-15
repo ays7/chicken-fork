@@ -12,17 +12,33 @@
 #import <openssl/bn.h>
 #import <openssl/evp.h>
 
-@implementation ARDAuthResult
+@implementation ARDAuthResult {
+    NSMutableData *_mutableLoginKey;
+}
 
 - (instancetype)initWithClientPublicKey:(NSData *)clientPublicKey
                    encryptedCredentials:(NSData *)encryptedCredentials
+                               loginKey:(NSData *)loginKey
 {
     self = [super init];
     if (self) {
         _clientPublicKey = [clientPublicKey copy];
         _encryptedCredentials = [encryptedCredentials copy];
+        _mutableLoginKey = [loginKey mutableCopy];
     }
     return self;
+}
+
+- (NSData *)loginKey
+{
+    return _mutableLoginKey;
+}
+
+- (void)dealloc
+{
+    if (_mutableLoginKey && [_mutableLoginKey length] > 0) {
+        OPENSSL_cleanse([_mutableLoginKey mutableBytes], [_mutableLoginKey length]);
+    }
 }
 
 @end
@@ -108,10 +124,33 @@
     }
     OPENSSL_cleanse([secretData mutableBytes], [secretData length]);
 
+    NSData *loginKeyData = [NSData dataWithBytes:aesKey length:sizeof(aesKey)];
+    OPENSSL_cleanse(aesKey, sizeof(aesKey));
+
+    NSData *ciphertextData = [self encryptCredentialsBlockWithUsername:username
+                                                              password:password
+                                                              loginKey:loginKeyData];
+    if (!ciphertextData) {
+        return nil;
+    }
+
+    DiagnosticLog(DiagnosticLogLevelBasic, @"ARDAuthHelper: OpenSSL DH exchange completed.");
+    return [[ARDAuthResult alloc] initWithClientPublicKey:pubData
+                                     encryptedCredentials:ciphertextData
+                                                 loginKey:loginKeyData];
+}
+
++ (nullable NSData *)encryptCredentialsBlockWithUsername:(NSString *)username
+                                                password:(NSString *)password
+                                                loginKey:(NSData *)loginKey
+{
+    if ([loginKey length] != kCCKeySizeAES128) {
+        return nil;
+    }
+
     // 128-byte credentials block: 64-byte username + 64-byte password, NUL-terminated, random-padded
     uint8_t creds[128];
     if (SecRandomCopyBytes(kSecRandomDefault, sizeof(creds), creds) != errSecSuccess) {
-        OPENSSL_cleanse(aesKey, sizeof(aesKey));
         return nil;
     }
 
@@ -135,15 +174,14 @@
     CCCryptorStatus ccStatus = CCCrypt(kCCEncrypt,
                                        kCCAlgorithmAES,
                                        kCCOptionECBMode,
-                                       aesKey,
-                                       sizeof(aesKey),
+                                       [loginKey bytes],
+                                       kCCKeySizeAES128,
                                        NULL,
                                        creds,
                                        sizeof(creds),
                                        ciphertext,
                                        sizeof(ciphertext),
                                        &outLen);
-    OPENSSL_cleanse(aesKey, sizeof(aesKey));
     OPENSSL_cleanse(creds, sizeof(creds));
 
     if (ccStatus != kCCSuccess || outLen != sizeof(ciphertext)) {
@@ -151,9 +189,7 @@
         return nil;
     }
 
-    DiagnosticLog(DiagnosticLogLevelBasic, @"ARDAuthHelper: OpenSSL DH exchange completed.");
-    return [[ARDAuthResult alloc] initWithClientPublicKey:pubData
-                                     encryptedCredentials:[NSData dataWithBytes:ciphertext length:sizeof(ciphertext)]];
+    return [NSData dataWithBytes:ciphertext length:sizeof(ciphertext)];
 }
 
 @end

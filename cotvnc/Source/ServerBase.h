@@ -53,6 +53,9 @@
     BOOL                 _shortcutEnabled;
     NSString            *_shortcutCharacters;
     NSEventModifierFlags _shortcutModifiers;
+
+    int       _ardDisplayMode;  // ARDDisplayMode (0..1)
+    int       _ardQualityMode;  // ARDQualityMode (0..3)
 }
 
 - (id)init;
@@ -117,5 +120,10 @@
 - (NSEventModifierFlags)shortcutModifiers;
 - (void)setShortcutModifiers:(NSEventModifierFlags)modifiers;
 - (NSString *)shortcutDisplayString;
+
+- (int)ardDisplayMode;
+- (void)setArdDisplayMode:(int)displayMode;
+- (int)ardQualityMode;
+- (void)setArdQualityMode:(int)qualityMode;
 
 @end

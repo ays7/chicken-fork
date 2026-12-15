@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Getting started with Chicken Fork: configuring VNC and RDP connections, managing server bookmarks, credentials in Keychain, and SSH tunneling." />
+  <meta name="description" content="Getting started with Chicken Fork: configuring ARD (macOS), RDP (Windows/Linux), and VNC connections, High Performance & Virtual Display modes, Quality presets, Keychain credentials, and SSH tunneling." />
   <link rel="canonical" href="https://ays7.github.io/chicken-fork/getting-started.html" />
   <meta property="og:title" content="Chicken Fork &mdash; Getting-Started" />
   <meta property="og:url" content="https://ays7.github.io/chicken-fork/getting-started.html" />
@@ -33,7 +33,7 @@
           <svg class="github-icon" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
           <span>GitHub</span>
         </a>
-        <a href="https://github.com/ays7/chicken-fork/releases" target="_blank" rel="noopener noreferrer" class="version-pill" title="View releases on GitHub">v2027.1.0</a>
+        <a href="https://github.com/ays7/chicken-fork/releases" target="_blank" rel="noopener noreferrer" class="version-pill" title="View releases on GitHub">v2027.1.1</a>
       </div>
     </div>
 
@@ -89,52 +89,52 @@
     <p>When you launch Chicken Fork, you are greeted by the <strong>Connection Window</strong>. From this dialog, you can configure connections to remote computers, save frequently accessed hosts into your bookmarks sidebar, and customize security settings.</p>
 
     <h2>The Connection Window</h2>
-    <p>Chicken Fork supports both <strong>VNC</strong> (Virtual Network Computing) and <strong>RDP</strong> (Microsoft Remote Desktop) protocols. Use the controls detailed below to configure your connection:</p>
+    <p>Chicken Fork supports three remote desktop protocols: <strong>ARD</strong> (Apple Remote Desktop &mdash; for connecting to Macs running macOS Screen Sharing or Remote Management), <strong>RDP</strong> (Microsoft Remote Desktop &mdash; for Windows and Linux), and <strong>VNC</strong> (classic RFB servers). Use the controls detailed below to configure your connection:</p>
 
     <div class="ui-card">
       <div class="ui-card-header">
         <span>Connection Parameters &amp; Options</span>
-        <span class="badge badge-both">VNC &amp; RDP</span>
+        <span class="badge badge-both">ARD, RDP &amp; VNC</span>
       </div>
 
       <div class="ui-card-row">
-        <span class="ui-card-label">Protocol Selector <span class="badge badge-both">VNC / RDP</span></span>
-        <p class="ui-card-desc">Switch between <strong>VNC</strong> (classic RFB protocol and Apple Screen Sharing) and <strong>RDP</strong> (Microsoft Remote Desktop). The window fields adapt dynamically based on your chosen protocol.</p>
+        <span class="ui-card-label">Protocol Menu <span class="badge badge-both">ARD / RDP / VNC</span></span>
+        <p class="ui-card-desc">Choose between <strong>ARD &mdash; Apple Remote Desktop (Mac)</strong> (default for new connections), <strong>RDP &mdash; Microsoft Remote Desktop</strong> (for Windows and Linux), and <strong>VNC &mdash; Classic RFB</strong> (password-only RFB servers). Using a pop-up menu prevents accidentally changing a saved server&rsquo;s protocol with a stray click. The dialog fields and hover tooltips adapt automatically to the selected protocol, and legacy saved VNC bookmarks containing a username are automatically migrated to <strong>ARD</strong> while preserving Keychain passwords.</p>
       </div>
 
       <div class="ui-card-row">
         <span class="ui-card-label">Saved Servers Sidebar</span>
-        <p class="ui-card-desc">Store frequently visited servers for one-click access. Use the <kbd>+</kbd> and <kbd>&minus;</kbd> buttons at the bottom of the list to add or remove server bookmarks, or click <strong>Scan</strong> to discover Macs (Bonjour) and Windows PCs (RDP) on your local network.</p>
+        <p class="ui-card-desc">Store frequently visited servers for one-click access (double-click a server name to rename inline). Use the <kbd>+</kbd> and <kbd>&minus;</kbd> buttons at the bottom of the list to add or remove server bookmarks, or click <strong>Scan</strong> to discover Macs via Bonjour (ARD Macs are labeled <code>Name (ARD)</code>) and Windows PCs (RDP port <code>3389</code>) on your local network.</p>
       </div>
 
       <div class="ui-card-row">
         <span class="ui-card-label">Host</span>
-        <p class="ui-card-desc">The address of the remote machine. You can specify a DNS hostname (e.g. <code>myserver.example.com</code>), an IPv4 address (<code>192.168.1.50</code>), or an IPv6 address (<code>[fe80::1]</code>). You may also append an explicit port with a colon (e.g. <code>myserver.com:5902</code> or <code>winpc.local:3390</code>).</p>
+        <p class="ui-card-desc">The address of the remote machine. You can specify a DNS or Bonjour hostname (e.g. <code>mac-studio.local</code> or <code>myserver.example.com</code>), an IPv4 address (<code>192.168.1.50</code>), or an IPv6 address (<code>[fe80::1]</code>). You may also append an explicit port with a colon (e.g. <code>myserver.com:5902</code> or <code>winpc.local:3390</code>).</p>
       </div>
 
       <div class="ui-card-row">
         <span class="ui-card-label">Display or Port <span class="badge badge-vnc">VNC Only</span></span>
-        <p class="ui-card-desc">In VNC mode, numbers less than <strong>50</strong> are treated as VNC display numbers (display <code>0</code> maps to port <code>5900</code>, display <code>1</code> maps to port <code>5901</code>). Numbers 50 and higher are interpreted as direct TCP port numbers. In RDP mode, this field is hidden and defaults to port <code>3389</code>.</p>
+        <p class="ui-card-desc">In VNC mode, numbers less than <strong>50</strong> are treated as VNC display numbers (display <code>0</code> maps to port <code>5900</code>, display <code>1</code> maps to port <code>5901</code>). Numbers 50 and higher are interpreted as direct TCP port numbers. In <strong>ARD</strong> and <strong>RDP</strong> modes this field is hidden; ARD defaults to port <code>5900</code> and RDP defaults to port <code>3389</code> (use <code>host:port</code> in <strong>Host</strong> to override).</p>
       </div>
 
       <div class="ui-card-row">
-        <span class="ui-card-label">Username <span class="badge badge-both">RDP &amp; Apple ARD</span></span>
-        <p class="ui-card-desc">Enter the remote user account. Required for Windows RDP connections (e.g. <code>Administrator</code> or <code>DOMAIN\user</code>) and macOS Screen Sharing when using Apple Remote Desktop (ARD) authentication.</p>
+        <span class="ui-card-label">Username <span class="badge badge-both">ARD &amp; RDP</span></span>
+        <p class="ui-card-desc">Enter the remote user account: your macOS account name when connecting to a Mac via <strong>ARD</strong>, or your Windows/Linux account (e.g. <code>Administrator</code> or <code>DOMAIN\user</code>) for <strong>RDP</strong>. Hidden in classic password-only <strong>VNC</strong> mode.</p>
       </div>
 
       <div class="ui-card-row">
         <span class="ui-card-label">Password &amp; Remember Password</span>
-        <p class="ui-card-desc">The authentication password for the remote system. If <strong>Remember Password</strong> is checked, Chicken Fork saves the password into your secure <strong>macOS Keychain</strong> so you do not need to retype it on subsequent connections.</p>
+        <p class="ui-card-desc">The authentication password for the remote system. Leave blank to be prompted when connecting. If <strong>Remember Password</strong> is checked, Chicken Fork saves the password into your secure <strong>macOS Keychain</strong> so you do not need to retype it on subsequent connections.</p>
       </div>
 
       <div class="ui-card-row">
-        <span class="ui-card-label">Connection Profile</span>
-        <p class="ui-card-desc">Select a profile to apply custom keyboard modifier mappings, color depths, and compression encodings. See <a href="profiles.html">Profiles &amp; Encodings</a> for more details.</p>
+        <span class="ui-card-label">Profile</span>
+        <p class="ui-card-desc">Select a Connection Profile to apply custom keyboard modifier mappings, mouse button emulation, RFB encodings, color depth, and display tinting. See <a href="profiles.html">Profiles &amp; Encodings</a> for more details.</p>
       </div>
 
       <div class="ui-card-row">
-        <span class="ui-card-label">View Only</span>
-        <p class="ui-card-desc">When checked, the session runs in non-interactive observation mode. You can view remote screen updates, but no mouse movements, clicks, or keystrokes are transmitted.</p>
+        <span class="ui-card-label">View Only <span class="badge badge-both">ARD &amp; VNC</span></span>
+        <p class="ui-card-desc">When checked, the session runs in non-interactive observation mode: you can view remote screen updates, but no mouse movements, clicks, or keystrokes are transmitted. On ARD connections, <strong>View Only</strong> also disables Virtual Display and High Performance modes. (Hidden in RDP mode, since RDP connects to an active user session rather than passively observing.)</p>
       </div>
 
       <div class="ui-card-row">
@@ -148,6 +148,16 @@
       </div>
 
       <div class="ui-card-row">
+        <span class="ui-card-label">Display <span class="badge badge-ard">ARD Only</span></span>
+        <p class="ui-card-desc">Choose how to view the remote Mac: <strong>Physical Display</strong> shares its real screen; <strong>Virtual Display</strong> creates a private, dynamically resizable virtual display over TCP while taking the remote physical display offline (requires an Apple Silicon Mac running macOS Sonoma 14 or later); <strong>High Performance</strong> streams 60 fps HEVC video and stereo audio over encrypted UDP (SRTP) on Apple Silicon Macs running macOS 14+, automatically falling back to Virtual Display over TCP when tunneled over SSH or when UDP media is blocked. If the target Mac does not support virtual displays, Chicken Fork pauses input and clipboard sync and prompts you to disconnect or view the physical display.</p>
+      </div>
+
+      <div class="ui-card-row">
+        <span class="ui-card-label">Quality <span class="badge badge-both">ARD &amp; VNC</span></span>
+        <p class="ui-card-desc">Per-server quality preset directly beneath <strong>Display</strong>. For Physical Display, Virtual Display, and VNC sessions, choose <strong>Use Profile</strong>, <strong>High (32-bit)</strong> (lossless ZRLE), <strong>Balanced</strong> (32-bit Tight JPEG), or <strong>Fast (16-bit)</strong>. When ARD <strong>Display</strong> is set to <strong>High Performance</strong>, this selector switches to max-bitrate presets: <strong>Auto (up to 60 Mbps)</strong>, <strong>High (40 Mbps)</strong>, <strong>Balanced (20 Mbps)</strong>, and <strong>Constrained (6 Mbps)</strong>.</p>
+      </div>
+
+      <div class="ui-card-row">
         <span class="ui-card-label">Use all screens <span class="badge badge-rdp">RDP Only</span></span>
         <p class="ui-card-desc">Available when <strong>Fullscreen Display</strong> is checked. Spans the RDP session across all connected displays.</p>
       </div>
@@ -158,18 +168,18 @@
       </div>
 
       <div class="ui-card-row">
-        <span class="ui-card-label">Shortcut <span class="badge badge-both">VNC &amp; RDP</span></span>
-        <p class="ui-card-desc">Check <strong>Shortcut</strong> (disabled and blank by default) to assign an app-wide keyboard shortcut to a saved server. When enabled on a blank slot, Chicken Fork automatically picks the first unused shortcut in <code>⌘1</code>&ndash;<code>⌘9</code>, <code>⌘0</code> order; click the field to record any custom modifier+key combination (press <kbd>Esc</kbd> to cancel, or <kbd>Delete</kbd> / <strong>&times;</strong> to clear). Conflicts with other connections or menu shortcuts are highlighted in red both beneath the field and in the <strong>Key</strong> column of the Saved Servers sidebar. Pressing a connection&rsquo;s shortcut from anywhere inside Chicken Fork—including active or full-screen VNC and RDP sessions—switches directly to its open window/Space, or starts connecting if disconnected.</p>
+        <span class="ui-card-label">Shortcut <span class="badge badge-both">All Protocols</span></span>
+        <p class="ui-card-desc">Check <strong>Shortcut</strong> (disabled and blank by default) to assign an app-wide keyboard shortcut to a saved server. When enabled on a blank slot, Chicken Fork automatically picks the first unused shortcut in <code>⌘1</code>&ndash;<code>⌘9</code>, <code>⌘0</code> order; click the field to record any custom modifier+key combination (press <kbd>Esc</kbd> to cancel, or <kbd>Delete</kbd> / <strong>&times;</strong> to clear). Conflicts with other connections or menu shortcuts are highlighted in red both beneath the field and in the <strong>Key</strong> column of the Saved Servers sidebar. Pressing a connection&rsquo;s shortcut from anywhere inside Chicken Fork&mdash;including active or full-screen ARD, RDP, and VNC sessions&mdash;switches directly to its open window/Space, or starts connecting if disconnected.</p>
       </div>
     </div>
 
     <h2 id="ssh">Tunneling Over SSH</h2>
-    <p>Chicken Fork features built-in SSH tunneling, allowing you to securely connect to remote VNC and RDP servers across untrusted networks or through corporate firewalls.</p>
+    <p>Chicken Fork features built-in SSH tunneling, allowing you to securely connect to remote ARD, RDP, and VNC servers across untrusted networks or through corporate firewalls.</p>
 
     <div class="ui-card">
       <div class="ui-card-header">
         <span>SSH Tunneling Configuration</span>
-        <span class="badge badge-both">VNC &amp; RDP</span>
+        <span class="badge badge-both">ARD, RDP &amp; VNC</span>
       </div>
       <div class="ui-card-row">
         <span class="ui-card-label">Tunnel over SSH</span>

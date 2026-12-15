@@ -66,6 +66,9 @@ if (!(condition)) return [self scriptError: (errno) description: \
     if ([[url scheme] caseInsensitiveCompare:@"rdp"] == NSOrderedSame) {
         [server setRemoteProtocol:RemoteProtocolRDP];
         [server setPort: portNumber ? [portNumber intValue] : 3389];
+    } else if ([[url scheme] caseInsensitiveCompare:@"ard"] == NSOrderedSame) {
+        [server setRemoteProtocol:RemoteProtocolARD];
+        [server setPort: portNumber ? [portNumber intValue] : PORT_BASE];
     } else {
         [server setRemoteProtocol:RemoteProtocolVNC];
         if (portNumber)

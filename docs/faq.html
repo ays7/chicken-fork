@@ -33,7 +33,7 @@
           <svg class="github-icon" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
           <span>GitHub</span>
         </a>
-        <a href="https://github.com/ays7/chicken-fork/releases" target="_blank" rel="noopener noreferrer" class="version-pill" title="View releases on GitHub">v2027.1.0</a>
+        <a href="https://github.com/ays7/chicken-fork/releases" target="_blank" rel="noopener noreferrer" class="version-pill" title="View releases on GitHub">v2027.1.1</a>
       </div>
     </div>
 
@@ -122,7 +122,7 @@
       <div class="ui-card-header">
         <span>How do I connect to macOS Screen Sharing or Apple Remote Desktop?</span>
       </div>
-      <p class="ui-card-desc">Modern versions of macOS use Apple Remote Desktop (ARD) authentication. In Chicken Fork's connection window, simply enter your macOS username and password. Chicken Fork automatically uses Diffie-Hellman Key Exchange (DHX) and AES encryption to log in securely.</p>
+      <p class="ui-card-desc">Select <strong>ARD</strong> (Apple Remote Desktop) in the Protocol selector at the top of the Connection Window, then enter your Mac&rsquo;s hostname and macOS system username and password. Chicken Fork uses Apple&rsquo;s native <code>RFB 003.889</code> protocol with Diffie-Hellman Key Exchange (DHX) and always-on AES-128 record encryption. Under <strong>Display</strong>, choose <strong>Physical Display</strong>, <strong>Virtual Display</strong> (private, dynamically resizable display on Apple Silicon Macs running macOS 14+), or <strong>High Performance</strong> (60 fps HEVC video and stereo audio over SRTP), and pick a per-server <strong>Quality</strong> or max-bitrate preset directly beneath it. Physical-display sessions automatically open at Logical <strong>1:1</strong> if they fit on screen (otherwise <strong>Fit</strong>), with <strong>Fit / 1:1 / Pixels</strong> controls in the window titlebar.</p>
     </div>
 
     <div class="ui-card">
@@ -138,7 +138,7 @@
       <div class="ui-card-header">
         <span>What is the difference between display number and port number in VNC?</span>
       </div>
-      <p class="ui-card-desc">The standard VNC port is <code>5900 + Display Number</code>. If you enter a number less than <strong>50</strong> in the "Display or port" field, Chicken Fork treats it as a display number (display <code>0</code> = port <code>5900</code>, display <code>1</code> = port <code>5901</code>). If you enter <strong>50 or higher</strong>, it is treated as a direct port number. (In RDP mode, port <code>3389</code> is used by default).</p>
+      <p class="ui-card-desc">The standard VNC port is <code>5900 + Display Number</code>. If you enter a number less than <strong>50</strong> in the &ldquo;Display or port&rdquo; field, Chicken Fork treats it as a display number (display <code>0</code> = port <code>5900</code>, display <code>1</code> = port <code>5901</code>). If you enter <strong>50 or higher</strong>, it is treated as a direct port number. In <strong>ARD</strong> (macOS) and <strong>RDP</strong> modes this field is hidden: ARD defaults to port <code>5900</code> and RDP defaults to port <code>3389</code> (append <code>:port</code> to the Host field to override).</p>
     </div>
 
     <h2>Input &amp; Clipboard FAQs</h2>

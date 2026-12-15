@@ -62,6 +62,14 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 
 - (void)applicationWillTerminate:(NSNotification *)notification
 {
+    _isTerminating = YES;
+
+    // Gracefully close all active sessions on Quit.
+    NSArray *activeSessions = [sessions copy];
+    for (Session *s in activeSessions) {
+        [s endSession];
+    }
+
     /* We need to make sure than any changes to text fields get reflected in our
      * preferences before we quit. */
     [[self window] makeFirstResponder:nil];
@@ -147,6 +155,12 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 	
 	[splitView adjustSubviews];
 
+    [serverScanBtn setToolTip:NSLocalizedString(@"ConnTip_SidebarScan", nil)];
+    [serverAddBtn setToolTip:NSLocalizedString(@"ConnTip_SidebarAddServer", nil)];
+    [serverDeleteBtn setToolTip:NSLocalizedString(@"ConnTip_SidebarRemoveServer", nil)];
+    [[serverList tableColumnWithIdentifier:@"name"] setHeaderToolTip:NSLocalizedString(@"ConnTip_SidebarServersHeader", nil)];
+    [[serverList tableColumnWithIdentifier:@"shortcut"] setHeaderToolTip:NSLocalizedString(@"ConnTip_SidebarKeyHeader", nil)];
+
     connectionWaiter = nil;
     lockedSelection = -1;
     
@@ -219,6 +233,19 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 			[cmdlineServer setRemoteProtocol:RemoteProtocolVNC];
 			[cmdlineServer setPort:5900];
 		}
+		else if ([arg isEqualToString:@"--ARD"])
+		{
+			[cmdlineServer setRemoteProtocol:RemoteProtocolARD];
+			[cmdlineServer setPort:5900];
+		}
+		else if ([arg isEqualToString:@"--VirtualDisplay"])
+		{
+			[cmdlineServer setArdDisplayMode:ARDDisplayModeVirtual];
+		}
+		else if ([arg isEqualToString:@"--HighPerformance"])
+		{
+			[cmdlineServer setArdDisplayMode:ARDDisplayModeHighPerformance];
+		}
 		else if ([arg isEqualToString:@"--Username"])
 		{
 			if (i + 1 >= argCount) [self cmdlineUsage];
@@ -277,6 +304,24 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
                         [cmdlineServer setHostAndPort:arg];
                     }
                 }
+                else if ([arg hasPrefix:@"ard://"])
+                {
+                    NSURL *url = [NSURL URLWithString:arg];
+                    if (url)
+                    {
+                        [cmdlineServer setRemoteProtocol:RemoteProtocolARD];
+                        [cmdlineServer setHost:[url host]];
+                        [cmdlineServer setPort:[url port] ? [[url port] intValue] : 5900];
+                        if ([url user])
+                            [cmdlineServer setUsername:[[url user] stringByRemovingPercentEncoding]];
+                        if ([url password])
+                            [cmdlineServer setPassword:[url password]];
+                    }
+                    else
+                    {
+                        [cmdlineServer setHostAndPort:arg];
+                    }
+                }
                 else if ([arg hasPrefix:@"vnc://"] || [arg hasPrefix:@"rfb://"])
                 {
                     NSURL *url = [NSURL URLWithString:arg];
@@ -321,6 +366,9 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
             }
             if (savedServ && [cmdlineServer useRetina]) {
                 [savedServ setUseRetina:YES];
+            }
+            if (savedServ && [cmdlineServer ardDisplayMode] != ARDDisplayModePhysical && [savedServ respondsToSelector:@selector(setArdDisplayMode:)]) {
+                [savedServ setArdDisplayMode:[cmdlineServer ardDisplayMode]];
             }
             CommandLineConnection   *conn;
 
@@ -377,8 +425,11 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 
 - (void)cmdlineUsage
 {
-    fprintf(stderr, "\nUsage: \"Chicken Fork\" [options] [host:port | rdp://... | vnc://...]\n\n");
+    fprintf(stderr, "\nUsage: \"Chicken Fork\" [options] [host:port | ard://... | rdp://... | vnc://...]\n\n");
     fprintf(stderr, "options:\n\n");
+    fprintf(stderr, "--ARD\n");
+    fprintf(stderr, "--VirtualDisplay\n");
+    fprintf(stderr, "--HighPerformance\n");
     fprintf(stderr, "--RDP\n");
     fprintf(stderr, "--VNC\n");
     fprintf(stderr, "--Username <username>\n");
@@ -527,7 +578,7 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
     (void)keepAlive;
     [sessions removeObject:aConnection];
     [[NSNotificationCenter defaultCenter] postNotificationName:cotvncTouchBarNeedsUpdateNotification object:nil];
-	if ( 0 == [sessions count] ) {
+	if ( !_isTerminating && 0 == [sessions count] ) {
         if ( mRunningFromCommandLine ) 
             [NSApp terminate:self];
         else

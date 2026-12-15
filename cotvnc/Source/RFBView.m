@@ -216,6 +216,10 @@ typedef int NSInteger;
 
 - (void)dealloc
 {
+    if (_videoPixelBuffer) {
+        CVPixelBufferRelease(_videoPixelBuffer);
+        _videoPixelBuffer = NULL;
+    }
     if (_cursorTrackingArea)
     {
         [self removeTrackingArea:_cursorTrackingArea];
@@ -425,12 +429,54 @@ typedef int NSInteger;
     [super displayIfNeededIgnoringOpacity];
 }
 
+- (void)presentVideoPixelBuffer:(CVPixelBufferRef)pixelBuffer
+{
+    if (!pixelBuffer) {
+        return;
+    }
+    CVPixelBufferRetain(pixelBuffer);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_videoPixelBuffer) {
+            CVPixelBufferRelease(self->_videoPixelBuffer);
+        }
+        self->_videoPixelBuffer = pixelBuffer;
+        if (self->_useMetal) {
+            [[self layer] setNeedsDisplay];
+        } else {
+            [self setNeedsDisplay:YES];
+        }
+    });
+}
+
+- (void)clearVideoPixelBuffer
+{
+    if (_videoPixelBuffer) {
+        CVPixelBufferRelease(_videoPixelBuffer);
+        _videoPixelBuffer = NULL;
+    }
+    if (_useMetal) {
+        [[self layer] setNeedsDisplay];
+    } else {
+        [self setNeedsDisplay:YES];
+    }
+}
+
 - (void)displayLayer:(CALayer *)layer
 {
-    if (!_useMetal || !fbuf || ![layer isKindOfClass:[CAMetalLayer class]])
+    if (!_useMetal || ![layer isKindOfClass:[CAMetalLayer class]])
         return;
 
     [self _updateMetalDrawableSize];
+    if (_videoPixelBuffer) {
+        [RFBMetalRenderer renderPixelBuffer:_videoPixelBuffer
+                                    inLayer:(CAMetalLayer *)layer
+                                 viewBounds:[self bounds]
+                               displayScale:[self _effectiveDisplayScale]
+                                       tint:(drawTint ? tint : nil)];
+        return;
+    }
+    if (!fbuf)
+        return;
     [RFBMetalRenderer renderFrameBuffer:fbuf
                                 inLayer:(CAMetalLayer *)layer
                              viewBounds:[self bounds]
@@ -449,11 +495,12 @@ typedef int NSInteger;
     NSInteger       numRects = 0;
     NSInteger       i;
 
-    /* We always draw the framebuffer at scale. However, on a "Retina" display,
-     * there are 4 pixels for each point. By default, the OS will interpolate
-     * for us, but we don't want that. We want to draw "large" pixels. */
+    /* Use crisp nearest sampling when 1 framebuffer pixel maps to 1 local
+     * physical pixel; use high-quality interpolation whenever scaling is active. */
+    CGFloat localBacking = (self.window && self.window.backingScaleFactor > 0.0) ? self.window.backingScaleFactor : 1.0;
+    BOOL exactPixelMatch = fabs([self _effectiveDisplayScale] - localBacking) < 0.01;
     [[NSGraphicsContext currentContext]
-        setImageInterpolation:([self _effectiveDisplayScale] != 1.0) ? NSImageInterpolationHigh : NSImageInterpolationNone];
+        setImageInterpolation:exactPixelMatch ? NSImageInterpolationNone : NSImageInterpolationHigh];
 
     if (drawTint)
         [tint setFill];

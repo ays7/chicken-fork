@@ -16,6 +16,13 @@
 @class RFBView;
 @class SshTunnel;
 
+typedef NS_ENUM(NSInteger, RDPDisconnectDisposition) {
+    RDPDisconnectDispositionCleanClose = 0,
+    RDPDisconnectDispositionNotifyManualReconnect = 1,
+    RDPDisconnectDispositionNotifyNoReconnect = 2,
+    RDPDisconnectDispositionReconnectable = 3,
+};
+
 @interface RDPConnection : NSObject <RemoteConnection>
 {
     id<IServerData> server_;
@@ -83,9 +90,18 @@
 - (void)notifyDesktopResize:(NSSize)newSize;
 - (void)notifyConnected;
 - (void)notifyDisconnected:(NSString *)reason;
+- (void)notifyDisconnectedCleanly;
+- (void)notifyDisconnectedWithoutAutoReconnect:(NSString *)reason;
+- (void)notifyDisconnectedWithoutReconnect:(NSString *)reason;
 - (void)notifyServerCursor:(NSCursor *)cursor;
 - (void)syncKeyboardLockState;
 - (void)handleServerKeyboardIndicators:(uint16_t)ledFlags;
+
++ (RDPDisconnectDisposition)disconnectDispositionForErrorInfo:(uint32_t)errInfo
+                                                    lastError:(uint32_t)lastError
+                                              eventLoopFailed:(BOOL)eventLoopFailed
+                                              shallDisconnect:(BOOL)shallDisconnect
+                                                       reason:(NSString **)outReason;
 
 + (NSString *)stringFromUnicodeClipboardData:(NSData *)data;
 + (NSData *)unicodeClipboardDataFromString:(NSString *)string;

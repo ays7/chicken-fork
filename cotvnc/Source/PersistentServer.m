@@ -52,6 +52,30 @@
         }
         _username = [[dict objectForKey:@"username"] copy];
 
+        NSNumber *displayModeObj = [dict objectForKey:@"ardDisplayMode"];
+        NSNumber *legacyCurtainObj = [dict objectForKey:@"ardCurtainEnabled"];
+        if (displayModeObj != nil) {
+            int dMode = [displayModeObj intValue];
+            _ardDisplayMode = (dMode >= ARDDisplayModePhysical && dMode <= ARDDisplayModeHighPerformance) ? dMode : ARDDisplayModePhysical;
+        } else if ([legacyCurtainObj boolValue]) {
+            // Migrate legacy saved ARD Curtain Mode preference to Virtual Display.
+            _ardDisplayMode = ARDDisplayModeVirtual;
+        } else {
+            _ardDisplayMode = ARDDisplayModePhysical;
+        }
+        int qMode = [[dict objectForKey:@"ardQualityMode"] intValue];
+        _ardQualityMode = (qMode >= ARDQualityModeProfile && qMode <= ARDQualityModeFast) ? qMode : ARDQualityModeProfile;
+
+        // One-time migration: existing saved VNC servers with a saved username predate
+        // RemoteProtocolARD and represent macOS ARD servers. Promote them once to ARD.
+        if (_remoteProtocol == RemoteProtocolVNC && displayModeObj == nil && legacyCurtainObj == nil && _username != nil) {
+            NSString *trimmedUser = [_username stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if ([trimmedUser length] > 0) {
+                _remoteProtocol = RemoteProtocolARD;
+                _shared = YES;
+            }
+        }
+
         _viewOnly = [[dict objectForKey:@"viewOnly"] boolValue];
         _profile = [[ProfileDataManager sharedInstance]
                             profileForKey:[dict objectForKey:@"lastProfile"]];
@@ -107,6 +131,8 @@
         [propertyDict setObject:[NSNumber numberWithUnsignedInteger:(NSUInteger)_shortcutModifiers]
                          forKey:@"shortcutModifiers"];
     }
+    [propertyDict setObject:[NSNumber numberWithInt:_ardDisplayMode] forKey:@"ardDisplayMode"];
+    [propertyDict setObject:[NSNumber numberWithInt:_ardQualityMode] forKey:@"ardQualityMode"];
 
     return propertyDict;
 }
@@ -162,6 +188,12 @@
 	}
 
     [self setRememberPassword:rememberPassword];
+
+    ServerDataManager *manager = [ServerDataManager sharedInstance];
+    if ([manager getServerWithName:_name] == self) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:ServerListChangeMsg
+                                                            object:manager];
+    }
 }
 - (void)setPassword: (NSString*)password
 {

@@ -4,6 +4,7 @@
 //
 
 #import <AppKit/AppKit.h>
+#import <CoreVideo/CoreVideo.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #import "FrameBuffer.h"
@@ -18,6 +19,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) id<MTLCommandQueue> commandQueue;
 @property (nonatomic, readonly) id<MTLRenderPipelineState> floatPipelineState;
 @property (nonatomic, readonly) id<MTLRenderPipelineState> uintPipelineState;
+@property (nonatomic, readonly, nullable) CVMetalTextureCacheRef cvTextureCache;
 
 @end
 
@@ -36,6 +38,12 @@ NS_ASSUME_NONNULL_BEGIN
                   inLayer:(CAMetalLayer *)metalLayer
                viewBounds:(NSRect)bounds
             monitorOrigin:(NSPoint)monitorOrigin
+             displayScale:(CGFloat)displayScale
+                     tint:(nullable NSColor *)tint;
+
++ (BOOL)renderPixelBuffer:(CVPixelBufferRef)pixelBuffer
+                  inLayer:(CAMetalLayer *)metalLayer
+               viewBounds:(NSRect)bounds
              displayScale:(CGFloat)displayScale
                      tint:(nullable NSColor *)tint;
 

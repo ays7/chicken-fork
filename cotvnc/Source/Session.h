@@ -30,6 +30,7 @@
 typedef NS_ENUM(NSInteger, SessionScaleMode) {
     SessionScaleModeFitToWindow = 0,
     SessionScaleModeActualSize = 1,
+    SessionScaleModeNativePixels = 2,
 };
 
 @interface Session : NSObject <
@@ -59,6 +60,7 @@ ConnectionWaiterDelegate>
     BOOL	_hasRestoredFrame;
     BOOL	_hasSetupWindow;
     BOOL	_enteringInitialFullscreen;
+    BOOL	_inFullScreenTransition;
     BOOL	_suppressSetDesktopSizeOnWindowResize;
     SessionScaleMode _scaleMode;
     NSTitlebarAccessoryViewController *_scaleTitlebarAccessory;
@@ -109,7 +111,10 @@ ConnectionWaiterDelegate>
 - (void)resize:(NSSize)size;
 
 - (void)paste:(id)sender;
+- (void)endSession;
 - (void)terminateConnection:(NSString*)aReason;
+- (void)terminateConnectionWithoutAutoReconnect:(NSString*)aReason;
+- (void)terminateConnectionWithoutReconnect:(NSString*)aReason;
 - (void)authenticationFailed:(NSString *)aReason;
 - (BOOL)promptForRDPCredentialsWithTitle:(NSString *)title
                                  message:(NSString *)message
@@ -133,6 +138,18 @@ ConnectionWaiterDelegate>
 - (IBAction)requestFrameBufferUpdate:(id)sender;
 - (IBAction)setScaleFitToWindow:(id)sender;
 - (IBAction)setScaleActualSize:(id)sender;
+- (IBAction)setScaleNativePixels:(id)sender;
+- (IBAction)toggleArdRemoteAudioMute:(id)sender;
+
+- (BOOL)isArdSession;
+- (BOOL)isArdVirtualDisplayActive;
+- (BOOL)isArdHighPerformanceActive;
+- (void)ardVirtualDisplayStateDidChange;
+- (void)presentVirtualDisplayUnavailablePrompt;
+- (void)presentSessionSelectPromptForConsoleUser:(NSString *)consoleUser
+                                        commands:(uint32_t)commands
+                              previouslyDeclined:(BOOL)declined
+                                      completion:(void (^)(BOOL cancelled, uint8_t selectedCommand))completion;
 
     //window delegate messages
 - (void)windowDidBecomeKey:(NSNotification *)aNotification;

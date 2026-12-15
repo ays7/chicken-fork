@@ -23,8 +23,9 @@ Use this guide when modifying the Connections dialog, persisted server settings,
 
 ## 2. Connections Dialog XIB & Autosaved Window Sizing
 
-* **Fixed-frame + hardcoded Y layout**: `ServerDisplay.xib` uses `fixedFrame="YES"` and `-[ServerDataViewController layoutForProtocol:]` hardcodes absolute Y origins for both VNC and RDP controls.
-  * When adding rows above the bottom separator (`id="19"`), shift all controls above the separator up in **both** `ServerDisplay.xib` and `layoutForProtocol:`, update the `nextKeyView` Tab chain, and increase `ConnectionDialog.xib` `minSize` and box heights to match.
+* **Fixed-frame + dynamic horizontal layout**: `ServerDisplay.xib` uses `fixedFrame="YES"` and `-[ServerDataViewController layoutForProtocol:]` positions controls for **ARD, RDP, and VNC** (vertical Y origins hardcoded per protocol; left label column width and right-hand input widths computed dynamically from the visible localized labels so all 5 locales fit without clipping or dead space).
+  * When adding rows above the bottom separator (`id="19"`), shift all controls above the separator up in **both** `ServerDisplay.xib` and `layoutForProtocol:`, update the `nextKeyView` Tab chain, add localized tooltips in `applyStaticTooltips` / `applyProtocolTooltips:`, and increase `ConnectionDialog.xib` `minSize` and box heights if needed.
+  * When **removing** UI elements, always re-pack the remaining widgets in both the XIB and `layoutForProtocol:` and shrink box/window/`minSize` heights for the minimal horizontal and vertical layout (no empty dead space).
 * **Autosaved frame clipping**: `RFBConnectionManager` restores an autosaved window frame under `"login"`. Clamp the restored frame in `-[RFBConnectionManager wakeup]` to `>= [window minSize]` so existing users do not get clipped controls when the minimum dialog size grows.
 * **Inline rename preservation**: The left `Servers` table's server-name column supports inline editing (`setObjectValue:`). Never append metadata into the name column—add a separate non-editable `NSTableColumn` (`shouldEditTableColumn:` returning `NO`).
 * **Default host & SSH tunnel auto-fill**:
@@ -54,3 +55,9 @@ Use this guide when modifying the Connections dialog, persisted server settings,
   ```sh
   python3 -m json.tool cotvnc/Resources/Localizable.xcstrings > /dev/null
   ```
+
+## 5. ARD Protocol Panel & `RFB 003.889` Notes
+
+* **ARD Connections Panel**: `ServerDisplay.xib` exposes **Display** (`Physical Display`, `Virtual Display`, `High Performance`) and per-server **Quality** preset (`Use Profile`, `High (32-bit)`, `Balanced`, `Fast (16-bit)`). Do **not** add a pre-connect Scaling popup; scaling mode is auto-selected on window open (`1:1` if it fits, else `Fit`).
+* **Apple Extended `ServerInit` (`RFB 003.889`)**: When `negotiatedApple889` is `YES` and the `nameLength`-prefixed payload starts with `0x00 0x00` (`len >= 22`), macOS packs `00 00 (2B) | flags (4B) | capability bitmap (16B) | UTF-8 desktop name` inside that single payload. Always slice the UTF-8 desktop name starting at byte offset `22` (do not read a second length-prefixed string).
+  * Capability bitmap bit `0x0c` (e.g. `0xfe` vs `0xf6` for Screen Sharing only) indicates Remote Management / Curtain Mode (`Message 0x0c`) support.

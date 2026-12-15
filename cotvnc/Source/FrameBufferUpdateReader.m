@@ -19,6 +19,7 @@
  */
 
 #import "FrameBufferUpdateReader.h"
+#import "ARDPseudoEncodingReader.h"
 #import "ByteBlockReader.h"
 #import "CursorPseudoEncodingReader.h"
 #import "DesktopNameEncodingReader.h"
@@ -69,6 +70,8 @@ NSString *encodingNames[] = { // names indexed by RFB encoding numbers
                                                      connection:connection];
         cursorReader = [[CursorPseudoEncodingReader alloc] initWithUpdater: self
                 connection: connection];
+        applePseudoReader = [[ARDPseudoEncodingReader alloc] initWithUpdater:self
+                                                                  connection:connection];
 
         invalidRects = [[NSMutableArray alloc] init];
         shouldResize = NO;
@@ -178,6 +181,24 @@ NSString *encodingNames[] = { // names indexed by RFB encoding numbers
             shouldResize = YES;
             [self didRect: nil];
             return;
+
+        // Apple RFB 003.889 pseudo-encodings
+        case rfbEncodingAppleCursorPosition:
+            [connection serverMovedMouseTo:currentRect.origin];
+            [self didRect:nil];
+            return;
+        case rfbEncodingAppleDisplayInfo:
+        case rfbEncodingAppleUserInfo:
+        case rfbEncodingAppleRekey:
+        case rfbEncodingAppleCursorImage:
+        case rfbEncodingAppleDisplayLayout:
+        case rfbEncodingAppleVendorKeysyms:
+        case rfbEncodingAppleKeyboardSource:
+        case rfbEncodingAppleDeviceInfo:
+        case rfbEncodingAppleMediaStream:
+            [applePseudoReader setAppleEncoding:encoding];
+            theReader = applePseudoReader;
+            break;
     }
     if(theReader == nil) {
         NSString    *err;

@@ -31,6 +31,9 @@
 {
     rfbServerInitMsg fixed;
     NSString*	name;
+    BOOL        hasAppleExtendedInit;
+    uint32_t    appleServerFlags;
+    uint8_t     appleAcceptedMessages[16];
 }
 
 - (void)setFixed:(NSData*)data;
@@ -38,6 +41,10 @@
 - (NSString*)name;
 - (NSSize)size;
 - (rfbPixelFormat *)pixelFormatData;
+- (void)setAppleExtendedFlags:(uint32_t)flags acceptedMessages:(const uint8_t *)bitmap;
+- (BOOL)hasAppleExtendedInit;
+- (uint32_t)appleServerFlags;
+- (BOOL)supportsAppleMessageType:(uint8_t)msgType;
 
 @end
 
@@ -47,6 +54,7 @@
     __weak RFBHandshaker    *handshaker;
     RFBStringReader     *nameReader;
     ServerInitMessage*  msg;
+    CARD32              pendingNameLength;
 }
 
 - (id)initWithConnection: (RFBConnection *)aConnection

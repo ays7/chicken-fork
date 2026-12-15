@@ -22,6 +22,7 @@
 #import "RFBConnection.h"
 #import "vncauth.h"
 
+@class ARDSessionSelectReader;
 @class ServerInitMessage;
 
 @interface RFBHandshaker : NSObject
@@ -31,6 +32,8 @@
     id	challengeReader;
     id	authResultReader;
     id	serverInitReader;
+    ARDSessionSelectReader *sessionSelectReader;
+    ServerInitMessage      *pendingServerInit;
     BOOL    triedPassword;
     NSData  *vncAuthChallenge;
     NSData  *ardGenerator;

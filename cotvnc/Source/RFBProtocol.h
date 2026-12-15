@@ -22,7 +22,7 @@
 #import "ByteReader.h"
 #import "FrameBufferUpdateReader.h"
 
-#define	MAX_MSGTYPE	rfbServerCutText
+#define	MAX_MSGTYPE	rfbAppleMiscStatus
 
 @class CARD8Reader;
 @class FrameBuffer;
@@ -40,7 +40,9 @@
     unsigned        lastMessage;
 }
 
+- (id)initWithConnection:(RFBConnection *)aTarget serverInfo:(id)info deferInitialSetup:(BOOL)deferSetup;
 - (id)initWithConnection:(RFBConnection *)aTarget serverInfo:(id)info;
+- (void)sendInitialSetupWithPixelFormat:(rfbPixelFormat *)aFormat;
 - (void)setFrameBuffer:(FrameBuffer *)aBuffer;
 - (void)messageReaderDone;
 

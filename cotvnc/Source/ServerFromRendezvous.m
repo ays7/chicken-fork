@@ -44,6 +44,7 @@
 
 	if (self)
 	{
+        hasSavedProtocol_ = (propertyDict != nil && [propertyDict objectForKey:@"remoteProtocol"] != nil);
         _host = [service name];
         _port = -1;
 		
@@ -75,6 +76,24 @@
 	
     // shouldn't get here, but just in case...
 	return NO;
+}
+
+- (BOOL)hasSavedProtocol
+{
+    return hasSavedProtocol_;
+}
+
+- (NSNetService *)netService
+{
+    return service_;
+}
+
+- (void)updateDisplayName:(NSString *)displayName
+{
+    if (displayName && ![_name isEqualToString:displayName]) {
+        _name = [displayName copy];
+        [[NSNotificationCenter defaultCenter] postNotificationName:ServerChangeMsg object:self];
+    }
 }
 
 - (void)resolveWithDelegate: (id <ServerDelegate>)aDelegate

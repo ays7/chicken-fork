@@ -8,7 +8,7 @@
 [![Architecture](https://img.shields.io/badge/architecture-Universal%20(Apple%20Silicon%20%2F%20Intel)-blue.svg)](#)
 [![License](https://img.shields.io/badge/license-GPL--2.0%2B-green.svg)](LICENSE.md)
 
-**Chicken Fork** is a modernized, high-performance, native VNC and RDP remote desktop client for macOS. Based on the classic *Chicken of the VNC* codebase, this fork updates the application to run natively and smoothly on modern macOS architectures (including Apple Silicon and Intel) and modern display configurations.
+**Chicken Fork** is a modernized, high-performance, native ARD (macOS), RDP, and VNC remote desktop client for macOS. Based on the classic *Chicken of the VNC* codebase, this fork updates the application to run natively and smoothly on modern macOS architectures (including Apple Silicon and Intel) and modern display configurations.
 
 ---
 
@@ -31,7 +31,9 @@ Chicken Fork has undergone significant modernization to enhance stability, displ
 
 ## 🌟 Key Features
 
-* **Lightweight & Native Cocoa UI**: Built specifically for macOS, using native Cocoa controls for quick start times and minimal memory footprint.
+* **Lightweight & Native Cocoa UI**: Built specifically for macOS, using native Cocoa controls with dedicated **ARD** (for Macs), **RDP** (for Windows & Linux), and **VNC** connection panels and contextual hover tooltips.
+* **Apple Remote Desktop (ARD) — High Performance, Virtual Display & Session Select**: Native `RFB 003.889` Mac-to-Mac connections with DHX authentication, always-on AES-128 encrypted sessions, **High Performance Mode** (60 fps hardware HEVC 4:4:4 streaming + stereo AAC-ELD audio over SRTP on Apple Silicon macOS 14+), **Virtual Display Mode** with dynamic resizing (works over standard Screen Sharing without Remote Management), **Multi-User Session Select**, automatic Retina (`2×`) **Fit / 1:1 / Pixels** scaling with linear-light Lanczos-2 Metal GPU filtering, `ard://` URLs, and Bonjour ARD discovery.
+* **Per-Server Quality & Bitrate Presets (ARD & VNC)**: Quickly choose **Use Profile**, **High (32-bit)**, **Balanced**, or **Fast (16-bit)** per server directly beneath **Display** in the Connection Window—or **Auto (up to 60 Mbps)**, **High (40 Mbps)**, **Balanced (20 Mbps)**, and **Constrained (6 Mbps)** when ARD **Display** is set to **High Performance**.
 * **Secure SSH Tunneling**: Easily establish secure connections to remote hosts through built-in SSH tunneling.
 * **Fullscreen Mode**: Supports native macOS fullscreen mode for immersive remote management.
 * **Full-Screen Session Bar HUD**: Optional collapsible, touch-friendly floating bar for switching active full-screen Spaces, launching saved connections, or exiting full screen.
@@ -42,6 +44,7 @@ Chicken Fork has undergone significant modernization to enhance stability, displ
 
 ## 📝 Release Notes
 
+* [Version 2027.1.1](release-notes/2027.1.1.md) — Apple Remote Desktop (ARD) High Performance Mode (60 fps HEVC + AAC-ELD audio over SRTP), Virtual Display Mode with dynamic resizing, always-on ARD encryption, Multi-User Session Select, Retina-aware Fit/1:1/Pixels scaling with Lanczos-2 Metal filtering, dynamic Quality & High Performance bitrate presets, unified Protocol pop-up, RDP sign-out/modifier fixes, and `libjpeg-turbo` 3.2.1 upgrade.
 * [Version 2027.1.0](release-notes/2027.1.0.md) — Full-Screen Session Bar HUD, per-connection activation shortcuts, bidirectional image & HTML clipboard (RDP & VNC), FreeRDP 3.34.2 & OpenSSL 4.1.1 upgrades, interactive RDP credential prompts, RDP numpad/Num Lock fixes, aspect-ratio locked Fit-to-Window mode, and complete 5-language localization including Ukrainian.
 * [Version 2026.12.1](release-notes/2026.12.1.md) — Metal GPU rendering, Retina/HiDPI RDP scaling, Windows LAN RDP discovery, Fit-to-Window / 1:1 scaling, instant ARD authentication, macOS trust store RDP verification, and ARC migration.
 * [Version 2026.12](release-notes/2026.12.md) — FreeRDP 3.33.1 and OpenSSL 4.1.0 upgrade with Apple VideoToolbox hardware H.264 decoding, multi-monitor full-screen RDP, fluid cursor handling, and styled Retina DMG installer.

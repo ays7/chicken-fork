@@ -49,7 +49,7 @@
         _useRetina = NO;
         _rdpScaleFactor = 0;
 
-        _remoteProtocol = RemoteProtocolVNC;
+        _remoteProtocol = RemoteProtocolARD;
         _username = nil;
         _rdpAudioMode = 0;
         _rdpRedirectClipboard = YES;
@@ -57,6 +57,9 @@
         _shortcutEnabled = NO;
         _shortcutCharacters = nil;
         _shortcutModifiers = 0;
+
+        _ardDisplayMode = ARDDisplayModePhysical;
+        _ardQualityMode = ARDQualityModeProfile;
 
         _viewOnly = NO;
         _profile = [[ProfileDataManager sharedInstance] defaultProfile];
@@ -106,8 +109,11 @@
         _remoteProtocol = protocol;
         if (protocol == RemoteProtocolRDP && _port == PORT_BASE) {
             _port = 3389;
-        } else if (protocol == RemoteProtocolVNC && _port == 3389) {
+        } else if ((protocol == RemoteProtocolVNC || protocol == RemoteProtocolARD) && _port == 3389) {
             _port = PORT_BASE;
+        }
+        if (protocol == RemoteProtocolARD) {
+            _shared = YES;
         }
     }
 }
@@ -283,6 +289,8 @@
                 [self setHost: strippedHost];
                 if (_remoteProtocol == RemoteProtocolRDP) {
                     _port = 3389;
+                } else if (_remoteProtocol == RemoteProtocolARD && _port == 3389) {
+                    _port = PORT_BASE;
                 }
                 return NO;
             }
@@ -480,6 +488,34 @@
     return [ke userString].string ?: @"";
 }
 
+- (int)ardDisplayMode
+{
+    return _ardDisplayMode;
+}
+
+- (void)setArdDisplayMode:(int)displayMode
+{
+    if (displayMode < ARDDisplayModePhysical || displayMode > ARDDisplayModeHighPerformance) {
+        _ardDisplayMode = ARDDisplayModePhysical;
+    } else {
+        _ardDisplayMode = displayMode;
+    }
+}
+
+- (int)ardQualityMode
+{
+    return _ardQualityMode;
+}
+
+- (void)setArdQualityMode:(int)qualityMode
+{
+    if (qualityMode < ARDQualityModeProfile || qualityMode > ARDQualityModeFast) {
+        _ardQualityMode = ARDQualityModeProfile;
+    } else {
+        _ardQualityMode = qualityMode;
+    }
+}
+
 - (void)copyServer: (id<IServerData>)server
 {
     [self setHost:[server host]];
@@ -529,6 +565,16 @@
         [self setShortcutModifiers:[server shortcutModifiers]];
     } else {
         _shortcutModifiers = 0;
+    }
+    if ([server respondsToSelector:@selector(ardDisplayMode)]) {
+        [self setArdDisplayMode:[server ardDisplayMode]];
+    } else {
+        _ardDisplayMode = ARDDisplayModePhysical;
+    }
+    if ([server respondsToSelector:@selector(ardQualityMode)]) {
+        [self setArdQualityMode:[server ardQualityMode]];
+    } else {
+        _ardQualityMode = ARDQualityModeProfile;
     }
 }
 

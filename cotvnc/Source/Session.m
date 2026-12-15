@@ -23,6 +23,7 @@
 #import "KeyEquivalent.h"
 #import "KeyEquivalentManager.h"
 #import "KeyEquivalentScenario.h"
+#import "PersistentServer.h"
 #import "PrefController.h"
 #import "ProfileManager.h"
 #import "RDPConnection.h"
@@ -130,8 +131,6 @@ enum {
     host = [server_ host];
     sshTunnel = [connection sshTunnel];
 
-
-
     NSArray *tlo = nil;
     [NSBundle.mainBundle loadNibNamed:@"RFBConnection" owner:self topLevelObjects:&tlo];
     for (id obj in tlo) {
@@ -207,6 +206,9 @@ enum {
 
 - (BOOL)viewOnly
 {
+    if ([server_ remoteProtocol] == RemoteProtocolRDP) {
+        return NO;
+    }
     return [server_ viewOnly];
 }
 
@@ -347,9 +349,16 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
 - (void)endSession
 {
+    if (window) {
+        [self saveCurrentWindowFrame];
+    }
     [self _stopPasteboardPollTimer];
     [self _detachAllFullScreenBars];
     [self hideCompanionWindows];
+    [rfbView setDelegate:nil];
+    [rfbView setFrameBuffer:nil];
+    [connection closeConnection];
+    connection = nil;
     [sshTunnel close];
     sshTunnel = nil;
     [[RFBConnectionManager sharedManager] removeConnection:self];
@@ -358,6 +367,23 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 /* Some kind of connection failure. Decide whether to try to reconnect. */
 - (void)terminateConnection:(NSString*)aReason
 {
+    [self terminateConnection:aReason allowAutoReconnect:YES allowManualReconnect:YES];
+}
+
+- (void)terminateConnectionWithoutAutoReconnect:(NSString*)aReason
+{
+    [self terminateConnection:aReason allowAutoReconnect:NO allowManualReconnect:YES];
+}
+
+- (void)terminateConnectionWithoutReconnect:(NSString*)aReason
+{
+    [self terminateConnection:aReason allowAutoReconnect:NO allowManualReconnect:NO];
+}
+
+- (void)terminateConnection:(NSString*)aReason
+         allowAutoReconnect:(BOOL)allowAutoReconnect
+       allowManualReconnect:(BOOL)allowManualReconnect
+{
     if (!connection)
         return;
 
@@ -365,7 +391,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
     if ([passwordSheet isVisible]) {
         /* User is in middle of entering password. */
-        if ([server_ doYouSupport:CONNECT]) {
+        if (allowManualReconnect && [server_ doYouSupport:CONNECT]) {
             NSLog(@"Will reconnect to server when password entered. Reason for disconnect was: %@", aReason);
             return;
         } else {
@@ -384,10 +410,12 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     } else {
         if(aReason) {
             NSTimeInterval timeout = [[PrefController sharedController] intervalBeforeReconnect];
-            BOOL supportReconnect = [server_ doYouSupport:CONNECT];
+            BOOL canConnect = [server_ doYouSupport:CONNECT];
+            BOOL supportAutoReconnect = allowAutoReconnect && canConnect;
+            BOOL supportManualReconnect = allowManualReconnect && canConnect;
 
             [_reconnectReason setStringValue:aReason];
-			if (supportReconnect
+			if (supportAutoReconnect
                     && -[_connectionStartDate timeIntervalSinceNow] > timeout) {
                 NSLog(@"Automatically reconnecting to server.  The connection was closed because: \"%@\".", aReason);
 				// begin reconnect
@@ -402,7 +430,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 				[alert setMessageText:header];
 				[alert setInformativeText:aReason];
 				[alert addButtonWithTitle:okayButton];
-				if (supportReconnect) {
+				if (supportManualReconnect) {
 					[alert addButtonWithTitle:reconnectButton];
 				}
 				if ([window isVisible]) {
@@ -725,6 +753,18 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
             [(NSMenuItem *)item setState:(_scaleMode == SessionScaleModeActualSize) ? NSControlStateValueOn : NSControlStateValueOff];
         }
         return [self _supportsScalingModes];
+    } else if (action == @selector(setScaleNativePixels:)) {
+        if ([(id)item isKindOfClass:[NSMenuItem class]]) {
+            [(NSMenuItem *)item setState:(_scaleMode == SessionScaleModeNativePixels) ? NSControlStateValueOn : NSControlStateValueOff];
+        }
+        return [self _supportsScalingModes];
+    } else if (action == @selector(toggleArdRemoteAudioMute:)) {
+        BOOL active = [self isArdHighPerformanceActive];
+        if ([(id)item isKindOfClass:[NSMenuItem class]]) {
+            BOOL muted = active && [connection isKindOfClass:[RFBConnection class]] && [(RFBConnection *)connection isRemoteAudioMuted];
+            [(NSMenuItem *)item setState:muted ? NSControlStateValueOn : NSControlStateValueOff];
+        }
+        return active;
     } else if (action == @selector(paste:)) {
         return ![self viewOnly] && connection != nil;
     } else {
@@ -737,27 +777,218 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     return ![connection serverSupportsSetDesktopSize];
 }
 
-- (NSString *)_scaleModeDefaultsKey
+- (CGFloat)_effectiveRemoteScaleFactor
 {
-    NSString *keyHost = (host && [host length] > 0) ? host : @"default";
-    return [NSString stringWithFormat:@"RFBScaleMode_%@", keyHost];
+    if ([connection isKindOfClass:[RFBConnection class]]) {
+        RFBConnection *rfb = (RFBConnection *)connection;
+        CGFloat protoScale = [rfb remoteBackingScale];
+        if (protoScale > 0.0) {
+            return protoScale;
+        }
+        BOOL isAppleHost = [rfb negotiatedApple889] || [rfb isAppleServer] || ([server_ remoteProtocol] == RemoteProtocolARD);
+        if (isAppleHost && _maxSize.width >= 2304.0 && _maxSize.height >= 1440.0) {
+            NSInteger w = (NSInteger)llround(_maxSize.width);
+            NSInteger h = (NSInteger)llround(_maxSize.height);
+            // Exclude standard 1x QHD (2560x1440); Retina MacBooks start at 2304x1440 / 2560x1600+
+            // and 4K/5K/6K Retina displays are 3840x2160+.
+            BOOL isStandardQHD = (w == 2560 && h == 1440);
+            if (!isStandardQHD && (w % 2 == 0) && (h % 2 == 0)) {
+                return 2.0;
+            }
+        }
+    }
+    return 1.0;
 }
 
-- (void)_loadScaleMode
+- (NSSize)_logicalPointSizeForCurrentRemote
 {
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSString *key = [self _scaleModeDefaultsKey];
-    if ([defaults objectForKey:key] != nil) {
-        NSInteger val = [defaults integerForKey:key];
-        _scaleMode = (val == SessionScaleModeActualSize) ? SessionScaleModeActualSize : SessionScaleModeFitToWindow;
-    } else {
-        _scaleMode = SessionScaleModeFitToWindow;
+    if (_maxSize.width <= 0.0 || _maxSize.height <= 0.0) {
+        return NSZeroSize;
+    }
+    CGFloat remoteScale = [self _effectiveRemoteScaleFactor];
+    return NSMakeSize(floor(_maxSize.width / remoteScale),
+                      floor(_maxSize.height / remoteScale));
+}
+
+- (NSSize)_nativePixelPointSizeForCurrentRemote
+{
+    if (_maxSize.width <= 0.0 || _maxSize.height <= 0.0) {
+        return NSZeroSize;
+    }
+    CGFloat backingScale = (window && [window backingScaleFactor] > 0.0) ? [window backingScaleFactor] : 1.0;
+    return NSMakeSize(floor(_maxSize.width / backingScale),
+                      floor(_maxSize.height / backingScale));
+}
+
+- (SessionScaleMode)_initialScaleModeForScreen:(NSScreen *)targetScreen
+{
+    if (![self _supportsScalingModes] || _maxSize.width <= 0.0 || _maxSize.height <= 0.0 || !window) {
+        return SessionScaleModeFitToWindow;
+    }
+    NSScreen *screen = targetScreen ? targetScreen : [NSScreen mainScreen];
+    if (!screen) {
+        return SessionScaleModeActualSize;
+    }
+    NSRect screenRect = [screen visibleFrame];
+    NSSize logicalSize = [self _logicalPointSizeForCurrentRemote];
+    NSRect contentRect = NSMakeRect(0, 0, logicalSize.width, logicalSize.height);
+    NSRect winFrame = [NSWindow frameRectForContentRect:contentRect styleMask:[window styleMask]];
+    if (NSWidth(winFrame) <= NSWidth(screenRect) && NSHeight(winFrame) <= NSHeight(screenRect)) {
+        return SessionScaleModeActualSize;
+    }
+    return SessionScaleModeFitToWindow;
+}
+
+- (BOOL)isArdSession
+{
+    if ([server_ remoteProtocol] == RemoteProtocolARD) {
+        return YES;
+    }
+    if ([connection isKindOfClass:[RFBConnection class]] && [(RFBConnection *)connection negotiatedApple889]) {
+        return YES;
+    }
+    return NO;
+}
+
+- (BOOL)isArdVirtualDisplayActive
+{
+    if (![connection isKindOfClass:[RFBConnection class]]) {
+        return NO;
+    }
+    return [(RFBConnection *)connection isVirtualDisplayActive];
+}
+
+- (BOOL)isArdHighPerformanceActive
+{
+    if (![connection isKindOfClass:[RFBConnection class]]) {
+        return NO;
+    }
+    return [(RFBConnection *)connection isHighPerformanceActive];
+}
+
+- (IBAction)toggleArdRemoteAudioMute:(id)sender
+{
+    if (![connection isKindOfClass:[RFBConnection class]]) {
+        return;
+    }
+    RFBConnection *rfb = (RFBConnection *)connection;
+    [rfb setRemoteAudioMuted:![rfb isRemoteAudioMuted]];
+}
+
+- (void)_syncVirtualDisplayWindowChrome
+{
+    if (!window) {
+        return;
+    }
+    BOOL active = [self isArdVirtualDisplayActive];
+    BOOL hpActive = [self isArdHighPerformanceActive];
+    if (@available(macOS 11.0, *)) {
+        if (hpActive) {
+            [window setSubtitle:NSLocalizedString(@"ArdHighPerformanceSubtitle", nil)];
+        } else if (active) {
+            [window setSubtitle:NSLocalizedString(@"ArdVirtualDisplaySubtitle", nil)];
+        } else {
+            [window setSubtitle:@""];
+        }
+    }
+    if (active) {
+        if (_scaleTitlebarAccessory != nil) {
+            NSUInteger idx = [[window titlebarAccessoryViewControllers] indexOfObject:_scaleTitlebarAccessory];
+            if (idx != NSNotFound) {
+                [window removeTitlebarAccessoryViewControllerAtIndex:idx];
+            }
+            _scaleTitlebarAccessory = nil;
+            _scaleSegmentedControl = nil;
+        }
+        [window setContentResizeIncrements:NSMakeSize(1.0, 1.0)];
+        CGFloat remoteScale = [connection isKindOfClass:[RFBConnection class]]
+            ? [(RFBConnection *)connection remoteBackingScale] : 1.0;
+        if (remoteScale < 1.0) remoteScale = 1.0;
+        [rfbView setDisplayScale:remoteScale];
+        [scrollView setHasHorizontalScroller:NO];
+        [scrollView setHasVerticalScroller:NO];
     }
 }
 
-- (void)_saveScaleMode
+- (void)ardVirtualDisplayStateDidChange
 {
-    [[NSUserDefaults standardUserDefaults] setInteger:_scaleMode forKey:[self _scaleModeDefaultsKey]];
+    [self _syncVirtualDisplayWindowChrome];
+    [[NSNotificationCenter defaultCenter] postNotificationName:cotvncTouchBarNeedsUpdateNotification object:nil];
+}
+
+- (void)presentVirtualDisplayUnavailablePrompt
+{
+    if (!window) {
+        return;
+    }
+    NSAlert *alert = [[NSAlert alloc] init];
+    [alert setAlertStyle:NSAlertStyleWarning];
+    [alert setMessageText:NSLocalizedString(@"ArdVirtualDisplayUnavailableTitle", nil)];
+    [alert setInformativeText:NSLocalizedString(@"ArdVirtualDisplayUnavailableMessage", nil)];
+    [alert addButtonWithTitle:NSLocalizedString(@"ArdVirtualDisplayDisconnectButton", nil)];
+    [alert addButtonWithTitle:NSLocalizedString(@"ArdVirtualDisplayContinueButton", nil)];
+
+    __weak typeof(self) weakSelf = self;
+    [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse returnCode) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
+        }
+        if (returnCode == NSAlertFirstButtonReturn) {
+            [strongSelf endSession];
+        } else {
+            if ([strongSelf->connection isKindOfClass:[RFBConnection class]]) {
+                [(RFBConnection *)strongSelf->connection setInputGatedForVirtualDisplayDecision:NO];
+            }
+        }
+    }];
+}
+
+- (void)presentSessionSelectPromptForConsoleUser:(NSString *)consoleUser
+                                        commands:(uint32_t)commands
+                              previouslyDeclined:(BOOL)declined
+                                      completion:(void (^)(BOOL cancelled, uint8_t selectedCommand))completion
+{
+    BOOL canVirtual = (commands & (1u << 2)) != 0;
+    BOOL canAskConsole = (commands & (1u << 0)) != 0;
+
+    NSAlert *alert = [[NSAlert alloc] init];
+    [alert setAlertStyle:NSAlertStyleInformational];
+
+    NSString *displayUser = (consoleUser && [consoleUser length] > 0) ? consoleUser : NSLocalizedString(@"ArdSessionSelectAnotherUser", nil);
+    [alert setMessageText:[NSString stringWithFormat:NSLocalizedString(@"ArdSessionSelectTitle", nil), displayUser]];
+    [alert setInformativeText:declined
+        ? NSLocalizedString(@"ArdSessionSelectDeclinedInfo", nil)
+        : NSLocalizedString(@"ArdSessionSelectInfo", nil)];
+
+    NSMutableArray<NSNumber *> *buttonCommands = [NSMutableArray array];
+    if (canVirtual) {
+        [alert addButtonWithTitle:NSLocalizedString(@"ArdSessionSelectVirtualButton", nil)];
+        [buttonCommands addObject:@(2)];
+    }
+    if (canAskConsole) {
+        [alert addButtonWithTitle:NSLocalizedString(@"ArdSessionSelectShareButton", nil)];
+        [buttonCommands addObject:@(0)];
+    }
+    [alert addButtonWithTitle:NSLocalizedString(@"Cancel", nil)];
+
+    void (^finish)(NSModalResponse) = ^(NSModalResponse returnCode) {
+        if (!completion) return;
+        NSInteger idx = (NSInteger)(returnCode - NSAlertFirstButtonReturn);
+        if (idx >= 0 && idx < (NSInteger)[buttonCommands count]) {
+            uint8_t cmd = (uint8_t)[buttonCommands[(NSUInteger)idx] unsignedCharValue];
+            completion(NO, cmd);
+        } else {
+            completion(YES, 0);
+        }
+    };
+
+    if (window && [window isVisible]) {
+        [alert beginSheetModalForWindow:window completionHandler:finish];
+    } else {
+        NSModalResponse resp = [alert runModal];
+        finish(resp);
+    }
 }
 
 - (void)_installScaleTitlebarAccessoryIfNeeded
@@ -765,17 +996,25 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     if (![self _supportsScalingModes] || _scaleTitlebarAccessory != nil || !window) {
         return;
     }
-    NSSegmentedControl *seg = [NSSegmentedControl segmentedControlWithLabels:@[@"Fit", @"1:1"]
+    NSSegmentedControl *seg = [NSSegmentedControl segmentedControlWithLabels:@[
+                                                                   NSLocalizedString(@"ScaleSegmentFit", nil),
+                                                                   NSLocalizedString(@"ScaleSegmentLogical", nil),
+                                                                   NSLocalizedString(@"ScaleSegmentPixels", nil)
+                                                               ]
                                                                trackingMode:NSSegmentSwitchTrackingSelectOne
                                                                      target:self
                                                                      action:@selector(scaleSegmentChanged:)];
     [seg setSegmentStyle:NSSegmentStyleTexturedRounded];
     [seg setControlSize:NSControlSizeSmall];
+    [seg setToolTip:NSLocalizedString(@"ScaleSegmentFitTooltip", nil) forSegment:SessionScaleModeFitToWindow];
+    [seg setToolTip:NSLocalizedString(@"ScaleSegmentLogicalTooltip", nil) forSegment:SessionScaleModeActualSize];
+    [seg setToolTip:NSLocalizedString(@"ScaleSegmentPixelsTooltip", nil) forSegment:SessionScaleModeNativePixels];
     [seg sizeToFit];
     [seg setSelectedSegment:_scaleMode];
 
     NSRect segFrame = [seg frame];
     NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(segFrame) + 8.0, 26.0)];
+
     segFrame.origin.x = 4.0;
     segFrame.origin.y = floor((NSHeight(container.frame) - NSHeight(segFrame)) * 0.5);
     [seg setFrame:segFrame];
@@ -958,13 +1197,23 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
                 [scrollView reflectScrolledClipView:clipView];
             }
         }
-    } else {
+    } else if (_scaleMode == SessionScaleModeNativePixels) {
         [centeringClip setCenterDocumentView:NO];
         CGFloat backingScale = (window && [window backingScaleFactor] > 0.0) ? [window backingScaleFactor] : 1.0;
-        NSSize actualPointSize = NSMakeSize(floor(_maxSize.width / backingScale),
-                                            floor(_maxSize.height / backingScale));
+        NSSize pixelPointSize = [self _nativePixelPointSizeForCurrentRemote];
         [rfbView setDisplayScale:backingScale];
-        [rfbView setFrame:NSMakeRect(0, 0, actualPointSize.width, actualPointSize.height)];
+        [rfbView setFrame:NSMakeRect(0, 0, pixelPointSize.width, pixelPointSize.height)];
+        [self _maxSizeForWindowSize:[[window contentView] frame].size];
+        [scrollView setHasHorizontalScroller:horizontalScroll];
+        [scrollView setHasVerticalScroller:verticalScroll];
+    } else {
+        // Logical 1:1 — matches remote logical point size (2x Retina -> 1x downscaled on non-Retina,
+        // exact 1:1 physical pixels on Retina-to-Retina).
+        [centeringClip setCenterDocumentView:NO];
+        CGFloat remoteScale = [self _effectiveRemoteScaleFactor];
+        NSSize logicalPointSize = [self _logicalPointSizeForCurrentRemote];
+        [rfbView setDisplayScale:remoteScale];
+        [rfbView setFrame:NSMakeRect(0, 0, logicalPointSize.width, logicalPointSize.height)];
         [self _maxSizeForWindowSize:[[window contentView] frame].size];
         [scrollView setHasHorizontalScroller:horizontalScroll];
         [scrollView setHasVerticalScroller:verticalScroll];
@@ -976,10 +1225,57 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     [rfbView setNeedsDisplay:YES];
 }
 
+- (void)_resizeWindowForTargetContentSize:(NSSize)targetContentSize display:(BOOL)display
+{
+    if (!window || targetContentSize.width <= 0.0 || targetContentSize.height <= 0.0) {
+        return;
+    }
+    if (([window styleMask] & NSWindowStyleMaskFullScreen) != 0) {
+        return;
+    }
+
+    NSRect oldFrame = [window frame];
+    NSScreen *screen = [window screen] ? [window screen] : [NSScreen mainScreen];
+    NSRect vis = screen ? [screen visibleFrame] : NSZeroRect;
+
+    NSRect newFrame = [window frameRectForContentRect:NSMakeRect(0, 0, targetContentSize.width, targetContentSize.height)];
+    if (!NSIsEmptyRect(vis)) {
+        if (NSWidth(newFrame) > NSWidth(vis)) {
+            newFrame.size.width = NSWidth(vis);
+        }
+        if (NSHeight(newFrame) > NSHeight(vis)) {
+            newFrame.size.height = NSHeight(vis);
+        }
+    }
+
+    // Keep top-left corner anchored so the titlebar stays put
+    newFrame.origin.x = oldFrame.origin.x;
+    newFrame.origin.y = NSMaxY(oldFrame) - NSHeight(newFrame);
+
+    if (!NSIsEmptyRect(vis)) {
+        if (NSMaxX(newFrame) > NSMaxX(vis)) {
+            newFrame.origin.x = NSMaxX(vis) - NSWidth(newFrame);
+        }
+        if (NSMinX(newFrame) < NSMinX(vis)) {
+            newFrame.origin.x = NSMinX(vis);
+        }
+        if (NSMinY(newFrame) < NSMinY(vis)) {
+            newFrame.origin.y = NSMinY(vis);
+        }
+        if (NSMaxY(newFrame) > NSMaxY(vis)) {
+            newFrame.origin.y = NSMaxY(vis) - NSHeight(newFrame);
+        }
+    }
+
+    [window setFrame:newFrame display:display];
+}
+
 - (IBAction)scaleSegmentChanged:(NSSegmentedControl *)sender
 {
     NSInteger seg = [sender selectedSegment];
-    if (seg == SessionScaleModeActualSize) {
+    if (seg == SessionScaleModeNativePixels) {
+        [self setScaleNativePixels:sender];
+    } else if (seg == SessionScaleModeActualSize) {
         [self setScaleActualSize:sender];
     } else {
         [self setScaleFitToWindow:sender];
@@ -990,7 +1286,6 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 {
     if (![self _supportsScalingModes]) return;
     _scaleMode = SessionScaleModeFitToWindow;
-    [self _saveScaleMode];
     [self _updateWindowAspectRatioConstraint];
     [self _snapWindowFrameToRemoteAspectRatio:YES];
     [self _applyScaleModeLayout];
@@ -1000,8 +1295,17 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 {
     if (![self _supportsScalingModes]) return;
     _scaleMode = SessionScaleModeActualSize;
-    [self _saveScaleMode];
     [self _updateWindowAspectRatioConstraint];
+    [self _resizeWindowForTargetContentSize:[self _logicalPointSizeForCurrentRemote] display:YES];
+    [self _applyScaleModeLayout];
+}
+
+- (IBAction)setScaleNativePixels:(id)sender
+{
+    if (![self _supportsScalingModes]) return;
+    _scaleMode = SessionScaleModeNativePixels;
+    [self _updateWindowAspectRatioConstraint];
+    [self _resizeWindowForTargetContentSize:[self _nativePixelPointSizeForCurrentRemote] display:YES];
     [self _applyScaleModeLayout];
 }
 
@@ -1043,14 +1347,20 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
 - (NSString *)baseFrameAutosaveName
 {
-    NSString *serverName = [server_ name];
-    if (!serverName || [serverName length] == 0 ||
-        [serverName isEqualToString:NSLocalizedString(@"RFBUntitledServerName", nil)]) {
+    NSString *baseName = [server_ name];
+    if (!baseName || [baseName length] == 0 ||
+        [baseName isEqualToString:NSLocalizedString(@"RFBUntitledServerName", nil)]) {
         if (host && [host length] > 0) {
-            return host;
+            baseName = host;
         }
     }
-    return serverName;
+    if ([baseName length] > 0 && [server_ respondsToSelector:@selector(ardDisplayMode)]) {
+        ARDDisplayMode mode = (ARDDisplayMode)[server_ ardDisplayMode];
+        if (mode == ARDDisplayModeVirtual || mode == ARDDisplayModeHighPerformance) {
+            return [baseName stringByAppendingString:@" [Virtual]"];
+        }
+    }
+    return baseName;
 }
 
 - (NSString *)frameAutosaveNameForScreen:(NSScreen *)screen
@@ -1085,6 +1395,14 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 - (NSRect)defaultWindowFrameForScreen:(NSScreen *)screen
 {
     NSRect screenRect = screen ? [screen visibleFrame] : NSMakeRect(0, 0, 1440, 900);
+    // On compact/laptop displays (up to 16" MacBook Pro default scaling), fill the
+    // visible screen area so windowed sessions use all available space.
+    if (NSWidth(screenRect) <= 1800.0) {
+        NSRect wf = screenRect;
+        wf.size.width = (CGFloat)(((int)NSWidth(screenRect)) & ~1);
+        wf.size.height = floor(NSHeight(screenRect));
+        return wf;
+    }
     CGFloat targetW = floor(NSWidth(screenRect) * 0.8);
     CGFloat targetH = floor(NSHeight(screenRect) * 0.8);
     if (targetW < 1440.0) targetW = MIN(1440.0, NSWidth(screenRect));
@@ -1561,8 +1879,11 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 	BOOL resizable = [connection serverSupportsSetDesktopSize] && ![self viewOnly];
 	_enteringInitialFullscreen = (!_hasSetupWindow && [server_ fullscreen] && (([window styleMask] & NSWindowStyleMaskFullScreen) == 0));
 
+	NSScreen *initialScreen = [window screen] ? [window screen] : [NSScreen mainScreen];
+	screenRect = [initialScreen visibleFrame];
+
 	if (!_hasSetupWindow) {
-		[self _loadScaleMode];
+		_scaleMode = [self _initialScaleModeForScreen:initialScreen];
 		[self _installScaleTitlebarAccessoryIfNeeded];
 		[self _installCenteringClipViewIfNeeded];
 	}
@@ -1571,44 +1892,57 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 	horizontalScroll = NO;
 	verticalScroll = NO;
 
-	screenRect = [[NSScreen mainScreen] visibleFrame];
-    wf.origin.x = wf.origin.y = 0;
-    if ([self _supportsScalingModes] && _scaleMode == SessionScaleModeFitToWindow && _maxSize.width > 0 && _maxSize.height > 0) {
-        CGFloat maxW = floor(NSWidth(screenRect) * 0.8);
-        CGFloat maxH = floor(NSHeight(screenRect) * 0.8);
-        CGFloat fitScale = MIN(1.0, MIN(maxW / _maxSize.width, maxH / _maxSize.height));
-        NSSize initContent = NSMakeSize(floor(_maxSize.width * fitScale), floor(_maxSize.height * fitScale));
-        wf.size = FrameSizeForContentSize(initContent, NO, NO);
+    if (resizable) {
+        wf = [self defaultWindowFrameForScreen:initialScreen];
     } else {
-        wf.size = FrameSizeForContentSize(_maxSize, NO, NO);
+        wf.origin.x = wf.origin.y = 0;
+        if ([self _supportsScalingModes] && _scaleMode == SessionScaleModeFitToWindow && _maxSize.width > 0 && _maxSize.height > 0) {
+            CGFloat maxW = floor(NSWidth(screenRect) * 0.8);
+            CGFloat maxH = floor(NSHeight(screenRect) * 0.8);
+            CGFloat fitScale = MIN(1.0, MIN(maxW / _maxSize.width, maxH / _maxSize.height));
+            NSSize initContent = NSMakeSize(floor(_maxSize.width * fitScale), floor(_maxSize.height * fitScale));
+            wf.size = FrameSizeForContentSize(initContent, NO, NO);
+        } else if ([self _supportsScalingModes] && _scaleMode == SessionScaleModeActualSize && _maxSize.width > 0 && _maxSize.height > 0) {
+            wf.size = FrameSizeForContentSize([self _logicalPointSizeForCurrentRemote], NO, NO);
+        } else if ([self _supportsScalingModes] && _scaleMode == SessionScaleModeNativePixels && _maxSize.width > 0 && _maxSize.height > 0) {
+            wf.size = FrameSizeForContentSize([self _nativePixelPointSizeForCurrentRemote], NO, NO);
+        } else {
+            wf.size = FrameSizeForContentSize(_maxSize, NO, NO);
+        }
+        wf = [NSWindow frameRectForContentRect:wf styleMask:[window styleMask]];
+        if (NSWidth(wf) > NSWidth(screenRect)) {
+            if (!allowFreeResize)
+                horizontalScroll = YES;
+            wf.size.width = NSWidth(screenRect);
+        }
+        if (NSHeight(wf) > NSHeight(screenRect)) {
+            if (!allowFreeResize)
+                verticalScroll = YES;
+            wf.size.height = NSHeight(screenRect);
+        }
+
+        // According to the Human Interace Guidelines, new windows should be "visually centered"
+        // If screenRect is X1,Y1-X2,Y2, and wf is x1,y1 -x2,y2, then
+        // the origin (bottom left point of the rect) for wf should be
+        // Ox = ((X2-X1)-(x2-x1)) * (1/2)    [I.e., one half screen width less window width]
+        // Oy = ((Y2-Y1)-(y2-y1)) * (2/3)    [I.e., two thirds screen height less window height]
+        // Then the origin must be offset by the "origin" of the screen rect.
+        // Note that while Rects are floats, we seem to have an issue if the origin is
+        // not an integer, so we use the floor() function.
+        wf.origin.x = floor((NSWidth(screenRect) - NSWidth(wf))/2 + NSMinX(screenRect));
+        wf.origin.y = floor((NSHeight(screenRect) - NSHeight(wf))*2/3 + NSMinY(screenRect));
     }
-    wf = [NSWindow frameRectForContentRect:wf styleMask:[window styleMask]];
-	if (NSWidth(wf) > NSWidth(screenRect)) {
-		if (!allowFreeResize)
-			horizontalScroll = YES;
-		wf.size.width = NSWidth(screenRect);
-	}
-	if (NSHeight(wf) > NSHeight(screenRect)) {
-		if (!allowFreeResize)
-			verticalScroll = YES;
-		wf.size.height = NSHeight(screenRect);
-	}
-	
-	// According to the Human Interace Guidelines, new windows should be "visually centered"
-	// If screenRect is X1,Y1-X2,Y2, and wf is x1,y1 -x2,y2, then
-	// the origin (bottom left point of the rect) for wf should be
-	// Ox = ((X2-X1)-(x2-x1)) * (1/2)    [I.e., one half screen width less window width]
-	// Oy = ((Y2-Y1)-(y2-y1)) * (2/3)    [I.e., two thirds screen height less window height]
-	// Then the origin must be offset by the "origin" of the screen rect.
-	// Note that while Rects are floats, we seem to have an issue if the origin is
-	// not an integer, so we use the floor() function.
-	wf.origin.x = floor((NSWidth(screenRect) - NSWidth(wf))/2 + NSMinX(screenRect));
-	wf.origin.y = floor((NSHeight(screenRect) - NSHeight(wf))*2/3 + NSMinY(screenRect));
 	
 	if (!_hasSetupWindow) {
 		NSScreen *targetScreen = [window screen] ? [window screen] : [NSScreen mainScreen];
-		if (!_hasRestoredFrame && ![self restoreWindowFrameForScreen:targetScreen]) {
+		BOOL restored = _hasRestoredFrame || [self restoreWindowFrameForScreen:targetScreen];
+		if (!restored) {
 			[window setFrame:wf display:NO];
+		} else if ([self _supportsScalingModes] && _scaleMode == SessionScaleModeActualSize &&
+		           !_enteringInitialFullscreen &&
+		           (([window styleMask] & NSWindowStyleMaskFullScreen) == 0)) {
+			// Preserve restored top-left position while sizing cleanly to Logical 1:1
+			[self _resizeWindowForTargetContentSize:[self _logicalPointSizeForCurrentRemote] display:NO];
 		} else if (_hasRestoredFrame && !allowFreeResize && !_enteringInitialFullscreen &&
 		           (([window styleMask] & NSWindowStyleMaskFullScreen) == 0)) {
 			NSSize maxSize = [self _maxSizeForWindowSize:[[window contentView] frame].size];
@@ -1734,10 +2068,24 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
     if ([connection serverSupportsSetDesktopSize] && ![self viewOnly]) {
         CGFloat fbScale = [rfbView displayScale];
+        if ([self isArdVirtualDisplayActive] && [connection isKindOfClass:[RFBConnection class]]) {
+            CGFloat remoteScale = [(RFBConnection *)connection remoteBackingScale];
+            if (remoteScale >= 1.0) {
+                fbScale = remoteScale;
+                [rfbView setDisplayScale:fbScale];
+            }
+        }
         if (fbScale <= 0.0) fbScale = 1.0;
         NSSize viewSize = NSMakeSize(size.width / fbScale, size.height / fbScale);
         _maxSize = viewSize;
         [rfbView setFrame:NSMakeRect(0, 0, viewSize.width, viewSize.height)];
+
+        if ([self isArdVirtualDisplayActive] || ([self isArdSession] && [connection serverSupportsSetDesktopSize])) {
+            [scrollView setHasHorizontalScroller:NO];
+            [scrollView setHasVerticalScroller:NO];
+            [rfbView setNeedsDisplay:YES];
+            return;
+        }
 
         if ([connection isKindOfClass:[RFBConnection class]]) {
             // For VNC, never bounce writeSetDesktopSize: back in response to a
@@ -2101,7 +2449,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
         [scrollView setHasHorizontalScroller:NO];
         [scrollView setHasVerticalScroller:NO];
         // If not dragging live (e.g. zoom/maximize button or setupWindow), update the server immediately
-        if (![window inLiveResize] && !_enteringInitialFullscreen) {
+        if (![window inLiveResize] && !_enteringInitialFullscreen && !_inFullScreenTransition) {
             if ([self isInMultiMonitorFullScreen]) {
                 [connection writeSetDesktopSize:[self multiMonitorBoundingBoxSize]];
             } else {
@@ -2160,6 +2508,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
 - (void)windowWillEnterFullScreen:(NSNotification *)aNotification
 {
+    _inFullScreenTransition = YES;
     if (window) {
         [window setContentResizeIncrements:NSMakeSize(1.0, 1.0)];
     }
@@ -2168,6 +2517,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 - (void)windowDidEnterFullScreen:(NSNotification *)aNotification
 {
     _enteringInitialFullscreen = NO;
+    _inFullScreenTransition = NO;
     if ([self useAllScreensActive]) {
         [self showCompanionWindows];
         if (!_fullScreenBarController) {
@@ -2195,12 +2545,14 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
 - (void)windowWillExitFullScreen:(NSNotification *)aNotification
 {
+    _inFullScreenTransition = YES;
     [self _detachAllFullScreenBars];
 }
 
 - (void)windowDidExitFullScreen:(NSNotification *)aNotification
 {
     _enteringInitialFullscreen = NO;
+    _inFullScreenTransition = NO;
     [self _detachAllFullScreenBars];
     [self hideCompanionWindows];
     [self _updateWindowAspectRatioConstraint];
@@ -2221,6 +2573,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 - (void)windowDidFailToEnterFullScreen:(NSWindow *)aWindow
 {
     _enteringInitialFullscreen = NO;
+    _inFullScreenTransition = NO;
     [self _detachAllFullScreenBars];
     [self hideCompanionWindows];
     [self _updateWindowAspectRatioConstraint];
@@ -2252,6 +2605,8 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
                 [connection writeSetDesktopSize:[[window contentView] frame].size];
             }
         }
+    } else if ([self _supportsScalingModes]) {
+        [self _applyScaleModeLayout];
     }
 }
 

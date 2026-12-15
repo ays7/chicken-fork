@@ -36,6 +36,20 @@ typedef enum
 typedef NS_ENUM(NSInteger, RemoteProtocol) {
 	RemoteProtocolVNC = 0,
 	RemoteProtocolRDP = 1,
+	RemoteProtocolARD = 2,
+};
+
+typedef NS_ENUM(NSInteger, ARDQualityMode) {
+	ARDQualityModeProfile  = 0,
+	ARDQualityModeHigh     = 1,
+	ARDQualityModeBalanced = 2,
+	ARDQualityModeFast     = 3,
+};
+
+typedef NS_ENUM(NSInteger, ARDDisplayMode) {
+	ARDDisplayModePhysical        = 0,
+	ARDDisplayModeVirtual         = 1,
+	ARDDisplayModeHighPerformance = 2,
 };
 
 @class Profile;
@@ -103,5 +117,9 @@ typedef NS_ENUM(NSInteger, RemoteProtocol) {
 - (NSEventModifierFlags)shortcutModifiers;
 - (void)setShortcutModifiers:(NSEventModifierFlags)modifiers;
 - (NSString *)shortcutDisplayString;
+- (int)ardDisplayMode;
+- (void)setArdDisplayMode:(int)displayMode;
+- (int)ardQualityMode;
+- (void)setArdQualityMode:(int)qualityMode;
 
 @end
