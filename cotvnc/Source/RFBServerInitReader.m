@@ -157,9 +157,10 @@
         [msg setAppleExtendedFlags:flags acceptedMessages:bitmap];
 
         DiagnosticLog(DiagnosticLogLevelBasic,
-                      @"Apple Extended ServerInit: flags=0x%08X, bitmap=%02X %02X %02X %02X %02X..., curtainSupported=%@",
+                      @"Apple Extended ServerInit: flags=0x%08X, bitmap=%02X %02X %02X %02X %02X..., encryption=%@, virtualDisplay=%@",
                       flags, bitmap[0], bitmap[1], bitmap[2], bitmap[3], bitmap[4],
-                      [msg supportsAppleMessageType:rfbAppleSetCurtain] ? @"YES" : @"NO");
+                      [msg supportsAppleMessageType:rfbAppleSetEncryption] ? @"YES" : @"NO",
+                      [msg supportsAppleMessageType:rfbAppleSetDisplayConfiguration] ? @"YES" : @"NO");
 
         NSUInteger nameOffset = 22;
         NSUInteger nameLen = len - nameOffset;

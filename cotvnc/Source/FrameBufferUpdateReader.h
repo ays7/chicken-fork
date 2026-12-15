@@ -23,6 +23,7 @@
 
 extern NSString *encodingNames[];
 
+@class ARDPseudoEncodingReader;
 @class ByteBlockReader;
 @class CopyRectangleEncodingReader;
 @class CoRREEncodingReader;
@@ -59,6 +60,7 @@ extern NSString *encodingNames[];
 
     DesktopNameEncodingReader   *desktopNameReader;
     CursorPseudoEncodingReader  *cursorReader;
+    ARDPseudoEncodingReader     *applePseudoReader;
 
     __weak RFBConnection   *connection;
     __weak RFBProtocol     *protocol;

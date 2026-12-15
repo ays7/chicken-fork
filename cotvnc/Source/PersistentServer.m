@@ -52,18 +52,23 @@
         }
         _username = [[dict objectForKey:@"username"] copy];
 
-        NSNumber *curtainObj = [dict objectForKey:@"ardCurtainEnabled"];
-        _ardCurtainEnabled = [curtainObj boolValue];
-        NSString *curtainMsg = [dict objectForKey:@"ardCurtainMessage"];
-        if (curtainMsg && [curtainMsg length] > 0) {
-            _ardCurtainMessage = [curtainMsg copy];
+        NSNumber *displayModeObj = [dict objectForKey:@"ardDisplayMode"];
+        NSNumber *legacyCurtainObj = [dict objectForKey:@"ardCurtainEnabled"];
+        if (displayModeObj != nil) {
+            int dMode = [displayModeObj intValue];
+            _ardDisplayMode = (dMode >= ARDDisplayModePhysical && dMode <= ARDDisplayModeVirtual) ? dMode : ARDDisplayModePhysical;
+        } else if ([legacyCurtainObj boolValue]) {
+            // Migrate legacy saved ARD Curtain Mode preference to Virtual Display.
+            _ardDisplayMode = ARDDisplayModeVirtual;
+        } else {
+            _ardDisplayMode = ARDDisplayModePhysical;
         }
         int qMode = [[dict objectForKey:@"ardQualityMode"] intValue];
         _ardQualityMode = (qMode >= ARDQualityModeProfile && qMode <= ARDQualityModeFast) ? qMode : ARDQualityModeProfile;
 
         // One-time migration: existing saved VNC servers with a saved username predate
         // RemoteProtocolARD and represent macOS ARD servers. Promote them once to ARD.
-        if (_remoteProtocol == RemoteProtocolVNC && curtainObj == nil && _username != nil) {
+        if (_remoteProtocol == RemoteProtocolVNC && displayModeObj == nil && legacyCurtainObj == nil && _username != nil) {
             NSString *trimmedUser = [_username stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
             if ([trimmedUser length] > 0) {
                 _remoteProtocol = RemoteProtocolARD;
@@ -126,10 +131,7 @@
         [propertyDict setObject:[NSNumber numberWithUnsignedInteger:(NSUInteger)_shortcutModifiers]
                          forKey:@"shortcutModifiers"];
     }
-    [propertyDict setObject:[NSNumber numberWithBool:_ardCurtainEnabled] forKey:@"ardCurtainEnabled"];
-    if (_ardCurtainMessage && [_ardCurtainMessage length] > 0) {
-        [propertyDict setObject:_ardCurtainMessage forKey:@"ardCurtainMessage"];
-    }
+    [propertyDict setObject:[NSNumber numberWithInt:_ardDisplayMode] forKey:@"ardDisplayMode"];
     [propertyDict setObject:[NSNumber numberWithInt:_ardQualityMode] forKey:@"ardQualityMode"];
 
     return propertyDict;

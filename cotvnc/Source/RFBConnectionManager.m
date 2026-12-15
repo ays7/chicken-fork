@@ -64,7 +64,7 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 {
     _isTerminating = YES;
 
-    // Gracefully close all active sessions so ARD Curtain Mode unlocks cleanly on Quit.
+    // Gracefully close all active sessions on Quit.
     NSArray *activeSessions = [sessions copy];
     for (Session *s in activeSessions) {
         [s endSession];
@@ -238,16 +238,9 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 			[cmdlineServer setRemoteProtocol:RemoteProtocolARD];
 			[cmdlineServer setPort:5900];
 		}
-		else if ([arg isEqualToString:@"--Curtain"])
+		else if ([arg isEqualToString:@"--VirtualDisplay"])
 		{
-			[cmdlineServer setArdCurtainEnabled:YES];
-		}
-		else if ([arg isEqualToString:@"--CurtainMessage"])
-		{
-			if (i + 1 >= argCount) [self cmdlineUsage];
-			NSString *msg = [args objectAtIndex:++i];
-			[cmdlineServer setArdCurtainEnabled:YES];
-			[cmdlineServer setArdCurtainMessage:msg];
+			[cmdlineServer setArdDisplayMode:ARDDisplayModeVirtual];
 		}
 		else if ([arg isEqualToString:@"--Username"])
 		{
@@ -370,11 +363,8 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
             if (savedServ && [cmdlineServer useRetina]) {
                 [savedServ setUseRetina:YES];
             }
-            if (savedServ && [cmdlineServer ardCurtainEnabled] && [savedServ respondsToSelector:@selector(setArdCurtainEnabled:)]) {
-                [savedServ setArdCurtainEnabled:YES];
-                if ([cmdlineServer ardCurtainMessage] && [savedServ respondsToSelector:@selector(setArdCurtainMessage:)]) {
-                    [savedServ setArdCurtainMessage:[cmdlineServer ardCurtainMessage]];
-                }
+            if (savedServ && [cmdlineServer ardDisplayMode] == ARDDisplayModeVirtual && [savedServ respondsToSelector:@selector(setArdDisplayMode:)]) {
+                [savedServ setArdDisplayMode:ARDDisplayModeVirtual];
             }
             CommandLineConnection   *conn;
 
@@ -434,8 +424,7 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
     fprintf(stderr, "\nUsage: \"Chicken Fork\" [options] [host:port | ard://... | rdp://... | vnc://...]\n\n");
     fprintf(stderr, "options:\n\n");
     fprintf(stderr, "--ARD\n");
-    fprintf(stderr, "--Curtain\n");
-    fprintf(stderr, "--CurtainMessage <message>\n");
+    fprintf(stderr, "--VirtualDisplay\n");
     fprintf(stderr, "--RDP\n");
     fprintf(stderr, "--VNC\n");
     fprintf(stderr, "--Username <username>\n");

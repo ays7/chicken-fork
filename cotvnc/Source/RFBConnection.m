@@ -18,7 +18,13 @@
 
 #import "RFBConnection.h"
 #import <zlib.h>
+#import <openssl/crypto.h>
 #import "AppDelegate.h"
+#import "ARDDisplayConfiguration.h"
+#import "ARDDisplayLayout.h"
+#import "ARDMiscStatusReader.h"
+#import "ARDRecordLayer.h"
+#import "ARDSessionSelectReader.h"
 #import "ByteBlockReader.h"
 #import "ClipboardCodec.h"
 #import "ConnectionWaiter.h"
@@ -164,26 +170,19 @@
     pendingAutoPaste = NO;
 
     if (socketHandler) {
-        int fd = [socketHandler fileDescriptor];
-        if (_curtainActive && _negotiatedApple889 && _serverSupportsCurtain && ![self viewOnly]) {
-            [self setCurtainActive:NO message:nil];
-            if (fd >= 0) {
-                // Clean TCP half-close so the 6-byte 0x0c curtain-off packet is flushed
-                // followed by FIN rather than a RST from unread receive-buffer bytes.
-                shutdown(fd, SHUT_WR);
-                unsigned char drainBuf[4096];
-                while (read(fd, drainBuf, sizeof(drainBuf)) > 0) {
-                    // drain non-blocking receive buffer
-                }
-                usleep(50000);
-            }
-        }
         [[NSNotificationCenter defaultCenter] removeObserver:self
                                                         name:NSFileHandleDataAvailableNotification
                                                       object:socketHandler];
         [socketHandler closeFile];
         socketHandler = nil;
     }
+    _ardRecordLayer = nil;
+    _ardLoginKey = nil;
+    _ardDisplayLayout = nil;
+    _virtualDisplayActive = NO;
+    _virtualDisplayOpening = NO;
+    _awaitingAppleRekey = NO;
+    _awaitingVirtualDisplayLayout = NO;
 
     [self removeMouseMovedTrackingRect];
     [rfbView setDelegate:nil];
@@ -306,7 +305,7 @@
 - (BOOL)serverSupportsSetDesktopSize
 {
     if (isAppleServer) {
-        return NO;
+        return _virtualDisplayActive && ![self viewOnly];
     }
     return _serverSupportsSetDesktopSize;
 }
@@ -354,7 +353,31 @@
 - (void)start:(ServerInitMessage*)info
 {
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBConnection start: Starting RFB session post-handshake...", self, [self fileDescriptor]);
-    rfbProtocol = [[RFBProtocol alloc] initWithConnection:self serverInfo:info];
+
+    _serverSupportsEncryption = _negotiatedApple889 &&
+                                [info hasAppleExtendedInit] &&
+                                [info supportsAppleMessageType:rfbAppleSetEncryption] &&
+                                (_ardLoginKey != nil);
+    _serverSupportsVirtualDisplay = _negotiatedApple889 &&
+                                    [info hasAppleExtendedInit] &&
+                                    [info supportsAppleMessageType:rfbAppleSetDisplayConfiguration];
+    _virtualDisplayDesired = _negotiatedApple889 &&
+                             ![self viewOnly] &&
+                             [server_ respondsToSelector:@selector(ardDisplayMode)] &&
+                             ([server_ ardDisplayMode] == ARDDisplayModeVirtual);
+    _virtualDisplayActive = NO;
+    _virtualDisplayOpening = NO;
+    _awaitingAppleRekey = NO;
+    _awaitingVirtualDisplayLayout = NO;
+    _inputGatedForVirtualDisplayDecision = NO;
+
+    if ([info pixelFormatData]) {
+        _initialPixelFormat = *[info pixelFormatData];
+    }
+
+    rfbProtocol = [[RFBProtocol alloc] initWithConnection:self
+                                               serverInfo:info
+                                        deferInitialSetup:_serverSupportsEncryption];
 
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBConnection start: Display size (%d x %d)", self, [self fileDescriptor], (int)[info size].width, (int)[info size].height);
     [self sizeDisplay:[info size] withPixelFormat:[info pixelFormatData]];
@@ -365,34 +388,35 @@
     [session setupWindow];
     [session setDisplayName: [info name]];
 
-    _serverSupportsCurtain = [info hasAppleExtendedInit] && [info supportsAppleMessageType:rfbAppleSetCurtain];
-    _curtainActive = NO;
-    _inputGatedForCurtainDecision = NO;
-
-    BOOL curtainDesired = NO;
-    NSString *curtainNote = nil;
-    if ([session respondsToSelector:@selector(sessionCurtainDesired)]) {
-        curtainDesired = [session sessionCurtainDesired];
-        curtainNote = [session sessionCurtainMessage];
-    } else if ([server_ respondsToSelector:@selector(ardCurtainEnabled)]) {
-        curtainDesired = [server_ ardCurtainEnabled];
-        if ([server_ respondsToSelector:@selector(ardCurtainMessage)]) {
-            curtainNote = [server_ ardCurtainMessage];
+    if (_virtualDisplayDesired && !_serverSupportsVirtualDisplay) {
+        _inputGatedForVirtualDisplayDecision = YES;
+        if ([session respondsToSelector:@selector(presentVirtualDisplayUnavailablePrompt)]) {
+            [session presentVirtualDisplayUnavailablePrompt];
         }
     }
 
-    if (curtainDesired && ![self viewOnly]) {
-        if (_serverSupportsCurtain) {
-            [self setCurtainActive:YES message:curtainNote];
-        } else {
-            _inputGatedForCurtainDecision = YES;
-            if ([session respondsToSelector:@selector(presentCurtainUnavailablePrompt)]) {
-                [session presentCurtainUnavailablePrompt];
-            }
+    handshaker = nil;
+    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBConnection start: Handshaker released.", self, [self fileDescriptor]);
+
+    if (_negotiatedApple889) {
+        NSData *viewerInfo = [ARDDisplayConfiguration viewerInfoMessage];
+        NSData *setMode = [ARDDisplayConfiguration setModeMessage:[self viewOnly] ? ARDViewerModeObserve : ARDViewerModeControl];
+        [self writeBufferedBytes:(unsigned char *)[viewerInfo bytes] length:(unsigned int)[viewerInfo length]];
+        [self writeBufferedBytes:(unsigned char *)[setMode bytes] length:(unsigned int)[setMode length]];
+
+        if (_serverSupportsEncryption) {
+            _ardRecordLayer = [[ARDRecordLayer alloc] init];
+            _awaitingAppleRekey = YES;
+            NSData *encStart = [ARDDisplayConfiguration setEncryptionStartMessage];
+            [self writeBufferedBytes:(unsigned char *)[encStart bytes] length:(unsigned int)[encStart length]];
+            [self writeBuffer];
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Sent Apple prelude + SetEncryption Cmd 1; awaiting 0x44f rekey...", self, [self fileDescriptor]);
+            return;
         }
-    }
-    if ([session respondsToSelector:@selector(ardCapabilitiesDidUpdate)]) {
-        [session ardCapabilitiesDidUpdate];
+
+        [self writeBuffer];
+        [self _completeApplePostEncryptionSetup];
+        return;
     }
 
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBConnection start: Requesting initial non-incremental update...", self, [self fileDescriptor]);
@@ -401,9 +425,52 @@
     if (_serverSupportsSetDesktopSize && ![self viewOnly] && [session window] && ![server_ fullscreen]) {
         [self writeSetDesktopSize:[[[session window] contentView] frame].size];
     }
+}
 
-    handshaker = nil;
-    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBConnection start: Handshaker released.", self, [self fileDescriptor]);
+- (void)_completeApplePostEncryptionSetup
+{
+    if (_virtualDisplayDesired && _serverSupportsVirtualDisplay) {
+        _virtualDisplayOpening = YES;
+        _awaitingVirtualDisplayLayout = YES;
+        ARDVirtualDisplayMode opening = [ARDDisplayConfiguration openingMode];
+        NSData *cfg = [ARDDisplayConfiguration setDisplayConfigurationMessageForMode:opening dynamic:NO];
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Requesting canonical ARD Virtual Display (%ux%u @2x)...",
+                      self, [self fileDescriptor], opening.pointWidth, opening.pointHeight);
+        [self writeBufferedBytes:(unsigned char *)[cfg bytes] length:(unsigned int)[cfg length]];
+        [self writeBuffer];
+        return;
+    }
+
+    NSSize fbSize = [frameBuffer size];
+    [self requestUpdate:NSMakeRect(0, 0, fbSize.width, fbSize.height) incremental:NO];
+    [self _sendAppleAutoFramebufferUpdateForSize:fbSize];
+}
+
+- (void)_sendAppleAutoFramebufferUpdateForSize:(NSSize)fbSize
+{
+    if (!_negotiatedApple889 || fbSize.width <= 0 || fbSize.height <= 0) {
+        return;
+    }
+    uint16_t w = (uint16_t)MIN((NSInteger)fbSize.width, 65535);
+    uint16_t h = (uint16_t)MIN((NSInteger)fbSize.height, 65535);
+    NSData *autoMsg = [ARDDisplayConfiguration autoFramebufferUpdateMessageWithIntervalMicroseconds:0 width:w height:h];
+    [self writeBytes:(unsigned char *)[autoMsg bytes] length:(unsigned int)[autoMsg length]];
+}
+
+- (void)_sendVirtualDisplaySizeForCurrentWindow
+{
+    if (!_virtualDisplayActive || [self viewOnly]) {
+        return;
+    }
+    NSWindow *win = [session window];
+    if (!win) {
+        return;
+    }
+    NSSize targetPt = [[win contentView] frame].size;
+    if (targetPt.width < 100.0 || targetPt.height < 100.0) {
+        return;
+    }
+    [self writeSetDesktopSize:targetPt];
 }
 
 - (NSString*)password
@@ -531,22 +598,53 @@
             }
             
             while(length) {
-                consumed = (unsigned int)[currentReader readBytes:bytes length:(unsigned int)length];
+                if (_ardRecordLayer && [_ardRecordLayer isInboundActive]) {
+                    NSError *recErr = nil;
+                    NSData *plain = [_ardRecordLayer openCiphertextBytes:bytes length:(NSUInteger)length error:&recErr];
+                    if (!plain) {
+                        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] ARDRecordLayer inbound failure: %@", self, [self fileDescriptor], recErr);
+                        [self terminateConnection:NSLocalizedString(@"ProtocolError", nil)];
+                        free(buf);
+                        return;
+                    }
+                    length = 0;
+                    unsigned char *pBytes = (unsigned char *)[plain bytes];
+                    NSUInteger pLen = [plain length];
+                    while (pLen > 0) {
+                        consumed = (unsigned int)[currentReader readBytes:pBytes length:(unsigned int)pLen];
+                        if (consumed == 0) {
+                            DiagnosticLog(DiagnosticLogLevelBasic, @"Reader %@ consumed 0 bytes of %lu decrypted bytes remaining. Protocol error terminating connection.", NSStringFromClass([currentReader class]), (unsigned long)pLen);
+                            [self terminateConnection:NSLocalizedString(@"ProtocolError", nil)];
+                            free(buf);
+                            return;
+                        }
+                        pLen -= consumed;
+                        pBytes += consumed;
+                        if (isReceivingUpdate)
+                            bytesReceived += consumed;
+                        if (currentReader == nil) {
+                            free(buf);
+                            return;
+                        }
+                    }
+                } else {
+                    consumed = (unsigned int)[currentReader readBytes:bytes length:(unsigned int)length];
 
-                if (consumed == 0) {
-                    DiagnosticLog(DiagnosticLogLevelBasic, @"Reader %@ consumed 0 bytes of %ld bytes remaining. Protocol error terminating connection.", NSStringFromClass([currentReader class]), (long)length);
-                    [self terminateConnection: NSLocalizedString(@"ProtocolError", nil)];
-                    free(buf);
-                    return;
-                }
+                    if (consumed == 0) {
+                        DiagnosticLog(DiagnosticLogLevelBasic, @"Reader %@ consumed 0 bytes of %ld bytes remaining. Protocol error terminating connection.", NSStringFromClass([currentReader class]), (long)length);
+                        [self terminateConnection: NSLocalizedString(@"ProtocolError", nil)];
+                        free(buf);
+                        return;
+                    }
 
-                length -= consumed;
-                bytes += consumed;
-                if (isReceivingUpdate)
-                    bytesReceived += consumed;
-                if (currentReader == nil) {
-                    free(buf);
-                    return;
+                    length -= consumed;
+                    bytes += consumed;
+                    if (isReceivingUpdate)
+                        bytesReceived += consumed;
+                    if (currentReader == nil) {
+                        free(buf);
+                        return;
+                    }
                 }
             }
         } while (-[startTime timeIntervalSinceNow] < 0.05);
@@ -598,6 +696,9 @@
 
 - (void)requestUpdate:(NSRect)frame incremental:(BOOL)aFlag
 {
+    if (_awaitingAppleRekey || _awaitingVirtualDisplayLayout) {
+        return;
+    }
     rfbFramebufferUpdateRequestMsg	msg;
     memset(&msg, 0, sizeof(msg));
 
@@ -662,7 +763,7 @@
 
 - (void)mouseAt:(NSPoint)thePoint buttons:(unsigned int)mask
 {
-    if (_inputGatedForCurtainDecision)
+    if (_inputGatedForVirtualDisplayDecision)
         return;
 
     rfbPointerEventMsg  msg;
@@ -692,7 +793,7 @@
 
 - (void)mouseClickedAt:(NSPoint)thePoint buttons:(unsigned int)mask
 {
-    if (_inputGatedForCurtainDecision)
+    if (_inputGatedForVirtualDisplayDecision)
         return;
 
     // @@ Send clipboard before sending middle mouse down
@@ -715,7 +816,7 @@
 
 - (void)sendModifier:(unsigned int)m pressed: (BOOL)pressed
 {
-    if (_inputGatedForCurtainDecision)
+    if (_inputGatedForVirtualDisplayDecision)
         return;
 
 	/*NSString *modifierStr =nil;
@@ -765,7 +866,7 @@
 /* --------------------------------------------------------------------------------- */
 - (void)sendKey:(unichar)c pressed:(BOOL)pressed
 {
-    if (_inputGatedForCurtainDecision)
+    if (_inputGatedForVirtualDisplayDecision)
         return;
 
     rfbKeyEventMsg msg;
@@ -842,7 +943,7 @@
 /* Send a raw (RFB) key code. Used for simulated key sequences. */
 - (void)sendKeyCode: (CARD32)key pressed: (BOOL)pressed
 {
-    if (_inputGatedForCurtainDecision)
+    if (_inputGatedForVirtualDisplayDecision)
         return;
 
     rfbKeyEventMsg msg;
@@ -904,7 +1005,7 @@
 
 - (BOOL)pasteFromPasteboard:(NSPasteboard*)pb
 {
-    if ([server_ viewOnly] || _inputGatedForCurtainDecision)
+    if ([server_ viewOnly] || _inputGatedForVirtualDisplayDecision)
         return NO;
 
     if (serverSupportsExtendedClipboard)
@@ -1023,75 +1124,153 @@ static NSData *compressZlib(NSData *uncompressedData) {
     _remoteBackingScale = (scale > 0.0) ? scale : 0.0;
 }
 
-- (BOOL)serverSupportsCurtain
+- (NSData *)ardLoginKey
 {
-    return _serverSupportsCurtain;
+    return _ardLoginKey;
 }
 
-- (BOOL)isCurtainActive
+- (void)setArdLoginKey:(NSData *)loginKey
 {
-    return _curtainActive;
+    _ardLoginKey = [loginKey copy];
 }
 
-- (BOOL)inputGatedForCurtainDecision
+- (BOOL)serverSupportsVirtualDisplay
 {
-    return _inputGatedForCurtainDecision;
+    return _serverSupportsVirtualDisplay;
 }
 
-- (void)setInputGatedForCurtainDecision:(BOOL)gated
+- (BOOL)isVirtualDisplayActive
 {
-    _inputGatedForCurtainDecision = gated;
+    return _virtualDisplayActive;
 }
 
-static NSData *ardTruncatedUtf8CurtainNote(NSString *note)
+- (BOOL)inputGatedForVirtualDisplayDecision
 {
-    if (!note || [note length] == 0) {
-        return [NSData data];
+    return _inputGatedForVirtualDisplayDecision;
+}
+
+- (void)setInputGatedForVirtualDisplayDecision:(BOOL)gated
+{
+    _inputGatedForVirtualDisplayDecision = gated;
+}
+
+- (void)promptForSessionSelectWithOffer:(ARDSessionSelectOffer *)offer
+                     previouslyDeclined:(BOOL)declined
+                             completion:(void (^)(BOOL cancelled, uint8_t selectedCommand))completion
+{
+    if ([session respondsToSelector:@selector(presentSessionSelectPromptForConsoleUser:commands:previouslyDeclined:completion:)]) {
+        [session presentSessionSelectPromptForConsoleUser:offer.consoleUser
+                                                 commands:offer.commands
+                                       previouslyDeclined:declined
+                                               completion:completion];
+    } else if (completion) {
+        completion(YES, 0);
     }
-    NSData *utf8 = [note dataUsingEncoding:NSUTF8StringEncoding];
-    if (!utf8 || [utf8 length] <= rfbAppleMaxCurtainNoteBytes) {
-        return utf8 ?: [NSData data];
-    }
-    const uint8_t *bytes = (const uint8_t *)[utf8 bytes];
-    NSUInteger len = rfbAppleMaxCurtainNoteBytes;
-    // Do not split a multi-byte UTF-8 sequence (continuation bytes have top bits 10xxxxxx)
-    while (len > 0 && (bytes[len] & 0xC0) == 0x80) {
-        len--;
-    }
-    return [NSData dataWithBytes:bytes length:len];
 }
 
-- (void)setCurtainActive:(BOOL)active message:(NSString *)note
+- (void)handleAppleRekeyData:(NSData *)rekeyData
 {
-    if (!_negotiatedApple889 || !_serverSupportsCurtain || [self viewOnly] || !socketHandler) {
+    if (!_ardRecordLayer || !_ardLoginKey) {
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Received unexpected 0x44f rekey without login key.", self, [self fileDescriptor]);
+        return;
+    }
+    if ([_ardRecordLayer isInboundActive]) {
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Received mid-session 0x44f rekey; closing cleanly.", self, [self fileDescriptor]);
+        [self terminateConnection:NSLocalizedString(@"ServerClosed", nil)];
         return;
     }
 
-    NSData *noteData = active ? ardTruncatedUtf8CurtainNote(note) : [NSData data];
-    uint16_t noteLen = (uint16_t)[noteData length];
-    NSMutableData *packet = [NSMutableData dataWithCapacity:6 + noteLen];
-
-    uint8_t header[6];
-    header[0] = rfbAppleSetCurtain; // 0x0c (Message 12: HandleChangeSessionVisibilityMessage)
-    header[1] = 0x00;
-    uint16_t visBE = htons(active ? 0 : 1); // 0 = curtain up (hide physical display), 1 = curtain down (show display)
-    uint16_t lenBE = htons(noteLen);
-    memcpy(header + 2, &visBE, 2);
-    memcpy(header + 4, &lenBE, 2);
-
-    [packet appendBytes:header length:sizeof(header)];
-    if (noteLen > 0) {
-        [packet appendData:noteData];
+    NSError *err = nil;
+    if (![_ardRecordLayer installRekeyPayload:rekeyData loginKey:_ardLoginKey error:&err]) {
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Failed to install ARD rekey: %@", self, [self fileDescriptor], err);
+        [self terminateConnection:NSLocalizedString(@"ProtocolError", nil)];
+        return;
     }
 
-    DiagnosticLog(DiagnosticLogLevelBasic,
-                  @"[Conn %p fd=%d] Sending ARD Curtain message (0x0c): active=%@, noteBytes=%u",
-                  self, [self fileDescriptor], active ? @"YES" : @"NO", (unsigned)noteLen);
+    // Server switches its TX cipher immediately after sending the 0x44f rekey rectangle.
+    [_ardRecordLayer activateInbound];
 
-    [self writeBytes:(unsigned char *)[packet bytes] length:(unsigned int)[packet length]];
-    _curtainActive = active;
-    if ([session respondsToSelector:@selector(ardCurtainStateDidChange)]) {
-        [session ardCurtainStateDidChange];
+    // Flush any cleartext buffer, send SetEncryption Cmd 2 in cleartext, then switch client TX to encrypted.
+    [self writeBuffer];
+    NSData *enableInbound = [ARDDisplayConfiguration setEncryptionEnableInboundMessage];
+    [self writeBytes:(unsigned char *)[enableInbound bytes] length:(unsigned int)[enableInbound length]];
+    [_ardRecordLayer activateOutbound];
+    _awaitingAppleRekey = NO;
+
+    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] ARD Record Layer ACTIVE (gen=%u). Sending encrypted setup...",
+                  self, [self fileDescriptor], [_ardRecordLayer generation]);
+
+    [rfbProtocol sendInitialSetupWithPixelFormat:&_initialPixelFormat];
+    [self _completeApplePostEncryptionSetup];
+}
+
+- (void)handleAppleDisplayLayout:(ARDDisplayLayout *)layout
+{
+    BOOL isFirstLayout = (_ardDisplayLayout == nil);
+    _ardDisplayLayout = layout;
+    CGFloat reportedScale = layout.effectiveBackingScale;
+    if (reportedScale >= 1.0 && reportedScale <= 4.0) {
+        _remoteBackingScale = reportedScale;
+    }
+
+    NSSize newSize = NSMakeSize((CGFloat)layout.framebufferWidth, (CGFloat)layout.framebufferHeight);
+    NSSize currentSize = [frameBuffer size];
+    BOOL sizeChanged = (fabs(newSize.width - currentSize.width) > 0.5 ||
+                        fabs(newSize.height - currentSize.height) > 0.5);
+
+    DiagnosticLog(DiagnosticLogLevelBasic,
+                  @"[Conn %p fd=%d] AppleDisplayLayout (0x451): fb=%.0fx%.0f, density=%.1fx, flags=0x%02X (virtual=%@, console=%@, lock=%@, login=%@)",
+                  self, [self fileDescriptor],
+                  newSize.width, newSize.height, (double)_remoteBackingScale,
+                  (unsigned int)layout.flags,
+                  layout.isOnVirtualDisplay ? @"YES" : @"NO",
+                  layout.isOnConsole ? @"YES" : @"NO",
+                  layout.isLockScreen ? @"YES" : @"NO",
+                  layout.isLoginWindow ? @"YES" : @"NO");
+
+    if (sizeChanged && newSize.width > 0 && newSize.height > 0) {
+        [self sizeDisplay:newSize withPixelFormat:[frameBuffer pixelFormat]];
+        [rfbProtocol setFrameBuffer:frameBuffer];
+        [session resize:newSize];
+    }
+
+    if (_virtualDisplayOpening && layout.isOnVirtualDisplay) {
+        _virtualDisplayOpening = NO;
+        _virtualDisplayActive = YES;
+        _awaitingVirtualDisplayLayout = NO;
+        if ([session respondsToSelector:@selector(ardVirtualDisplayStateDidChange)]) {
+            [session ardVirtualDisplayStateDidChange];
+        }
+        [self requestUpdate:NSMakeRect(0, 0, newSize.width, newSize.height) incremental:NO];
+        [self _sendAppleAutoFramebufferUpdateForSize:newSize];
+        // Apply window-matched dynamic resolution now that the canonical virtual display exists.
+        [self _sendVirtualDisplaySizeForCurrentWindow];
+        return;
+    }
+
+    if (_awaitingVirtualDisplayLayout) {
+        _awaitingVirtualDisplayLayout = NO;
+    }
+
+    // Request a full non-incremental frame before re-arming AutoFrameBufferUpdate
+    // on the first layout or whenever display geometry changes (matches Screen Sharing.app).
+    if (isFirstLayout || sizeChanged) {
+        [self requestUpdate:NSMakeRect(0, 0, newSize.width, newSize.height) incremental:NO];
+    }
+    [self _sendAppleAutoFramebufferUpdateForSize:newSize];
+}
+
+- (void)handleAppleMiscStatus:(uint16_t)command
+{
+    if (command == ARDMiscStatusHeartbeat) {
+        DiagnosticLog(DiagnosticLogLevelVerbose, @"[Conn %p fd=%d] ARD MiscStatus: heartbeat (4)", self, [self fileDescriptor]);
+        return;
+    }
+    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] ARD MiscStatus: command=%u", self, [self fileDescriptor], (unsigned)command);
+    if (command == ARDMiscStatusUserSessionChanged && _virtualDisplayActive) {
+        // Login/logout transitions drop the virtual display to the physical display; re-request it.
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] User session changed while in Virtual Display mode; re-requesting Virtual Display.", self, [self fileDescriptor]);
+        [self _sendVirtualDisplaySizeForCurrentWindow];
     }
 }
 
@@ -1274,7 +1453,7 @@ static NSData *ardTruncatedUtf8CurtainNote(NSString *note)
 
 - (void)sendPasteboardToServer:(NSPasteboard *)pb force:(BOOL)force
 {
-    if (handshaker != nil || [server_ viewOnly] || _inputGatedForCurtainDecision) {
+    if (handshaker != nil || [server_ viewOnly] || _inputGatedForVirtualDisplayDecision) {
         return;
     }
 
@@ -1355,6 +1534,19 @@ static NSData *ardTruncatedUtf8CurtainNote(NSString *note)
 
 - (void)reallyWriteBytes:(unsigned char*)bytes length:(unsigned int)length
 {
+    NSData *sealedData = nil;
+    if (_ardRecordLayer && [_ardRecordLayer isOutboundActive]) {
+        NSError *recErr = nil;
+        sealedData = [_ardRecordLayer sealPlaintextBytes:bytes length:length error:&recErr];
+        if (!sealedData) {
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] ARDRecordLayer outbound failure: %@", self, [self fileDescriptor], recErr);
+            [self terminateConnection:NSLocalizedString(@"ProtocolError", nil)];
+            return;
+        }
+        bytes = (unsigned char *)[sealedData bytes];
+        length = (unsigned int)[sealedData length];
+    }
+
     int result;
     int written = 0;
 
@@ -1437,10 +1629,41 @@ static NSData *ardTruncatedUtf8CurtainNote(NSString *note)
 
 - (void)writeSetDesktopSize:(NSSize)size
 {
+    if (isAppleServer) {
+        if (!_virtualDisplayActive || [self viewOnly]) {
+            return;
+        }
+        NSDate *now = [NSDate date];
+        if (NSEqualSizes(size, lastDesktopSizeSent) &&
+            lastDesktopSizeTime != nil &&
+            [now timeIntervalSinceDate:lastDesktopSizeTime] < 0.25) {
+            return;
+        }
+
+        CGFloat localScale = [[session window] backingScaleFactor];
+        if (localScale < 1.0) localScale = 1.0;
+        ARDVirtualDisplayMode mode = [ARDDisplayConfiguration modeFittingPointSize:size backingScale:localScale];
+
+        // Pause outbound FramebufferUpdateRequests until the new 0x451 layout arrives,
+        // preventing ScreensharingAgent crashes when a pixel read races a display shrink.
+        _awaitingVirtualDisplayLayout = YES;
+        NSData *cfg = [ARDDisplayConfiguration setDisplayConfigurationMessageForMode:mode dynamic:YES];
+        DiagnosticLog(DiagnosticLogLevelBasic,
+                      @"[Conn %p fd=%d] Sending ARD SetDisplayConfiguration (0x1d): %ux%u pt (%ux%u px, dynamic=YES)",
+                      self, [self fileDescriptor], mode.pointWidth, mode.pointHeight, mode.pixelWidth, mode.pixelHeight);
+        [self writeBytes:(unsigned char *)[cfg bytes] length:(unsigned int)[cfg length]];
+
+        _receivedExternalResize = NO;
+        lastDesktopSizeSent = size;
+        lastDesktopSizeSentTimestamp = [NSDate timeIntervalSinceReferenceDate];
+        lastDesktopSizeTime = now;
+        return;
+    }
+
     rfbSetDesktopSizeMsg msg;
     rfbScreenLayout screen;
 
-    if (isAppleServer || !_serverSupportsSetDesktopSize) {
+    if (!_serverSupportsSetDesktopSize) {
         return;
     }
 

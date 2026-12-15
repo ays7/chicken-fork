@@ -46,6 +46,11 @@ typedef NS_ENUM(NSInteger, ARDQualityMode) {
 	ARDQualityModeFast     = 3,
 };
 
+typedef NS_ENUM(NSInteger, ARDDisplayMode) {
+	ARDDisplayModePhysical = 0,
+	ARDDisplayModeVirtual  = 1,
+};
+
 @class Profile;
 
 @protocol ServerDelegate
@@ -111,10 +116,8 @@ typedef NS_ENUM(NSInteger, ARDQualityMode) {
 - (NSEventModifierFlags)shortcutModifiers;
 - (void)setShortcutModifiers:(NSEventModifierFlags)modifiers;
 - (NSString *)shortcutDisplayString;
-- (BOOL)ardCurtainEnabled;
-- (void)setArdCurtainEnabled:(BOOL)enabled;
-- (NSString *)ardCurtainMessage;
-- (void)setArdCurtainMessage:(NSString *)message;
+- (int)ardDisplayMode;
+- (void)setArdDisplayMode:(int)displayMode;
 - (int)ardQualityMode;
 - (void)setArdQualityMode:(int)qualityMode;
 

@@ -21,6 +21,9 @@
 #import "RemoteConnection.h"
 #import "rfbproto.h"
 
+@class ARDDisplayLayout;
+@class ARDRecordLayer;
+@class ARDSessionSelectOffer;
 @class ByteBlockReader;
 @class ByteReader;
 @class ClipboardSnapshot;
@@ -108,9 +111,18 @@
     uint32_t        serverClipboardFlags;
     BOOL            isAppleServer;
     BOOL            _negotiatedApple889;
-    BOOL            _serverSupportsCurtain;
-    BOOL            _curtainActive;
-    BOOL            _inputGatedForCurtainDecision;
+    NSData          *_ardLoginKey;
+    ARDRecordLayer  *_ardRecordLayer;
+    ARDDisplayLayout *_ardDisplayLayout;
+    rfbPixelFormat  _initialPixelFormat;
+    BOOL            _serverSupportsEncryption;
+    BOOL            _serverSupportsVirtualDisplay;
+    BOOL            _virtualDisplayDesired;
+    BOOL            _virtualDisplayOpening;
+    BOOL            _virtualDisplayActive;
+    BOOL            _awaitingAppleRekey;
+    BOOL            _awaitingVirtualDisplayLayout;
+    BOOL            _inputGatedForVirtualDisplayDecision;
     CGFloat         _remoteBackingScale;
     ClipboardSnapshot *localClipboardSnapshot;
     NSInteger       lastSyncedPasteboardChangeCount;
@@ -191,11 +203,18 @@
 - (BOOL)negotiatedApple889;
 - (CGFloat)remoteBackingScale;
 - (void)setRemoteBackingScale:(CGFloat)scale;
-- (BOOL)serverSupportsCurtain;
-- (BOOL)isCurtainActive;
-- (void)setCurtainActive:(BOOL)active message:(NSString *)note;
-- (BOOL)inputGatedForCurtainDecision;
-- (void)setInputGatedForCurtainDecision:(BOOL)gated;
+- (NSData *)ardLoginKey;
+- (void)setArdLoginKey:(NSData *)loginKey;
+- (BOOL)serverSupportsVirtualDisplay;
+- (BOOL)isVirtualDisplayActive;
+- (BOOL)inputGatedForVirtualDisplayDecision;
+- (void)setInputGatedForVirtualDisplayDecision:(BOOL)gated;
+- (void)handleAppleRekeyData:(NSData *)rekeyData;
+- (void)handleAppleDisplayLayout:(ARDDisplayLayout *)layout;
+- (void)handleAppleMiscStatus:(uint16_t)command;
+- (void)promptForSessionSelectWithOffer:(ARDSessionSelectOffer *)offer
+                     previouslyDeclined:(BOOL)declined
+                             completion:(void (^)(BOOL cancelled, uint8_t selectedCommand))completion;
 - (BOOL)serverSupportsExtendedClipboard;
 - (void)setServerSupportsExtendedClipboard:(BOOL)flag;
 - (uint32_t)serverClipboardFlags;

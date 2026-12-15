@@ -58,8 +58,7 @@
         _shortcutCharacters = nil;
         _shortcutModifiers = 0;
 
-        _ardCurtainEnabled = NO;
-        _ardCurtainMessage = nil;
+        _ardDisplayMode = ARDDisplayModePhysical;
         _ardQualityMode = ARDQualityModeProfile;
 
         _viewOnly = NO;
@@ -489,27 +488,17 @@
     return [ke userString].string ?: @"";
 }
 
-- (BOOL)ardCurtainEnabled
+- (int)ardDisplayMode
 {
-    return _ardCurtainEnabled;
+    return _ardDisplayMode;
 }
 
-- (void)setArdCurtainEnabled:(BOOL)enabled
+- (void)setArdDisplayMode:(int)displayMode
 {
-    _ardCurtainEnabled = enabled;
-}
-
-- (NSString *)ardCurtainMessage
-{
-    return _ardCurtainMessage;
-}
-
-- (void)setArdCurtainMessage:(NSString *)message
-{
-    if (message && [message length] > 0) {
-        _ardCurtainMessage = [message copy];
+    if (displayMode < ARDDisplayModePhysical || displayMode > ARDDisplayModeVirtual) {
+        _ardDisplayMode = ARDDisplayModePhysical;
     } else {
-        _ardCurtainMessage = nil;
+        _ardDisplayMode = displayMode;
     }
 }
 
@@ -577,15 +566,10 @@
     } else {
         _shortcutModifiers = 0;
     }
-    if ([server respondsToSelector:@selector(ardCurtainEnabled)]) {
-        _ardCurtainEnabled = [server ardCurtainEnabled];
+    if ([server respondsToSelector:@selector(ardDisplayMode)]) {
+        [self setArdDisplayMode:[server ardDisplayMode]];
     } else {
-        _ardCurtainEnabled = NO;
-    }
-    if ([server respondsToSelector:@selector(ardCurtainMessage)]) {
-        [self setArdCurtainMessage:[server ardCurtainMessage]];
-    } else {
-        _ardCurtainMessage = nil;
+        _ardDisplayMode = ARDDisplayModePhysical;
     }
     if ([server respondsToSelector:@selector(ardQualityMode)]) {
         [self setArdQualityMode:[server ardQualityMode]];

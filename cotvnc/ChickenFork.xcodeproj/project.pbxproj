@@ -187,6 +187,18 @@
 		DAEB76F21232AE3500002E6A /* Keymap.m in Sources */ = {isa = PBXBuildFile; fileRef = DAEB76F11232AE3400002E6A /* Keymap.m */; };
 		DFAFAAC6195AD8BED800FFDD /* ARDAuthHelper.m in Sources */ = {isa = PBXBuildFile; fileRef = 08FCC87C3C375F339D2C3853 /* ARDAuthHelper.m */; };
 		D15C00010000000000000006 /* ARDAuthHelper.h in Headers */ = {isa = PBXBuildFile; fileRef = D15C00020000000000000006 /* ARDAuthHelper.h */; };
+		A1D000030000000000000001 /* ARDDisplayConfiguration.m in Sources */ = {isa = PBXBuildFile; fileRef = A1D000040000000000000001 /* ARDDisplayConfiguration.m */; };
+		A1D000010000000000000001 /* ARDDisplayConfiguration.h in Headers */ = {isa = PBXBuildFile; fileRef = A1D000020000000000000001 /* ARDDisplayConfiguration.h */; };
+		A1D000030000000000000002 /* ARDDisplayLayout.m in Sources */ = {isa = PBXBuildFile; fileRef = A1D000040000000000000002 /* ARDDisplayLayout.m */; };
+		A1D000010000000000000002 /* ARDDisplayLayout.h in Headers */ = {isa = PBXBuildFile; fileRef = A1D000020000000000000002 /* ARDDisplayLayout.h */; };
+		A1D000030000000000000003 /* ARDMiscStatusReader.m in Sources */ = {isa = PBXBuildFile; fileRef = A1D000040000000000000003 /* ARDMiscStatusReader.m */; };
+		A1D000010000000000000003 /* ARDMiscStatusReader.h in Headers */ = {isa = PBXBuildFile; fileRef = A1D000020000000000000003 /* ARDMiscStatusReader.h */; };
+		A1D000030000000000000004 /* ARDPseudoEncodingReader.m in Sources */ = {isa = PBXBuildFile; fileRef = A1D000040000000000000004 /* ARDPseudoEncodingReader.m */; };
+		A1D000010000000000000004 /* ARDPseudoEncodingReader.h in Headers */ = {isa = PBXBuildFile; fileRef = A1D000020000000000000004 /* ARDPseudoEncodingReader.h */; };
+		A1D000030000000000000005 /* ARDRecordLayer.m in Sources */ = {isa = PBXBuildFile; fileRef = A1D000040000000000000005 /* ARDRecordLayer.m */; };
+		A1D000010000000000000005 /* ARDRecordLayer.h in Headers */ = {isa = PBXBuildFile; fileRef = A1D000020000000000000005 /* ARDRecordLayer.h */; };
+		A1D000030000000000000006 /* ARDSessionSelectReader.m in Sources */ = {isa = PBXBuildFile; fileRef = A1D000040000000000000006 /* ARDSessionSelectReader.m */; };
+		A1D000010000000000000006 /* ARDSessionSelectReader.h in Headers */ = {isa = PBXBuildFile; fileRef = A1D000020000000000000006 /* ARDSessionSelectReader.h */; };
 		E21FE449062B79AB0059585C /* KeyEquivalentScenario.m in Sources */ = {isa = PBXBuildFile; fileRef = E21FE43D062B79AB0059585C /* KeyEquivalentScenario.m */; };
 		E21FE44A062B79AB0059585C /* KeyEquivalentEntry.h in Headers */ = {isa = PBXBuildFile; fileRef = E21FE43E062B79AB0059585C /* KeyEquivalentEntry.h */; };
 		E21FE44B062B79AB0059585C /* KeyEquivalent.m in Sources */ = {isa = PBXBuildFile; fileRef = E21FE43F062B79AB0059585C /* KeyEquivalent.m */; };
@@ -245,6 +257,18 @@
 /* Begin PBXFileReference section */
 		08FCC87C3C375F339D2C3853 /* ARDAuthHelper.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = ARDAuthHelper.m; sourceTree = "<group>"; };
 		D15C00020000000000000006 /* ARDAuthHelper.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ARDAuthHelper.h; sourceTree = "<group>"; };
+		A1D000040000000000000001 /* ARDDisplayConfiguration.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = ARDDisplayConfiguration.m; sourceTree = "<group>"; };
+		A1D000020000000000000001 /* ARDDisplayConfiguration.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ARDDisplayConfiguration.h; sourceTree = "<group>"; };
+		A1D000040000000000000002 /* ARDDisplayLayout.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = ARDDisplayLayout.m; sourceTree = "<group>"; };
+		A1D000020000000000000002 /* ARDDisplayLayout.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ARDDisplayLayout.h; sourceTree = "<group>"; };
+		A1D000040000000000000003 /* ARDMiscStatusReader.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = ARDMiscStatusReader.m; sourceTree = "<group>"; };
+		A1D000020000000000000003 /* ARDMiscStatusReader.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ARDMiscStatusReader.h; sourceTree = "<group>"; };
+		A1D000040000000000000004 /* ARDPseudoEncodingReader.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = ARDPseudoEncodingReader.m; sourceTree = "<group>"; };
+		A1D000020000000000000004 /* ARDPseudoEncodingReader.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ARDPseudoEncodingReader.h; sourceTree = "<group>"; };
+		A1D000040000000000000005 /* ARDRecordLayer.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = ARDRecordLayer.m; sourceTree = "<group>"; };
+		A1D000020000000000000005 /* ARDRecordLayer.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ARDRecordLayer.h; sourceTree = "<group>"; };
+		A1D000040000000000000006 /* ARDSessionSelectReader.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = ARDSessionSelectReader.m; sourceTree = "<group>"; };
+		A1D000020000000000000006 /* ARDSessionSelectReader.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ARDSessionSelectReader.h; sourceTree = "<group>"; };
 		1058C7A1FEA54F0111CA2CBB /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = /System/Library/Frameworks/Cocoa.framework; sourceTree = "<absolute>"; };
 		7F088F2405E1D81100336456 /* ServerDataManager.h */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.h; path = ServerDataManager.h; sourceTree = "<group>"; };
 		7F088F2505E1D81100336456 /* ServerDataManager.m */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.objc; path = ServerDataManager.m; sourceTree = "<group>"; };
@@ -716,6 +740,18 @@
 			children = (
 				D15C00020000000000000006 /* ARDAuthHelper.h */,
 				08FCC87C3C375F339D2C3853 /* ARDAuthHelper.m */,
+				A1D000020000000000000001 /* ARDDisplayConfiguration.h */,
+				A1D000040000000000000001 /* ARDDisplayConfiguration.m */,
+				A1D000020000000000000002 /* ARDDisplayLayout.h */,
+				A1D000040000000000000002 /* ARDDisplayLayout.m */,
+				A1D000020000000000000003 /* ARDMiscStatusReader.h */,
+				A1D000040000000000000003 /* ARDMiscStatusReader.m */,
+				A1D000020000000000000004 /* ARDPseudoEncodingReader.h */,
+				A1D000040000000000000004 /* ARDPseudoEncodingReader.m */,
+				A1D000020000000000000005 /* ARDRecordLayer.h */,
+				A1D000040000000000000005 /* ARDRecordLayer.m */,
+				A1D000020000000000000006 /* ARDSessionSelectReader.h */,
+				A1D000040000000000000006 /* ARDSessionSelectReader.m */,
 				FA0000000000000000000002 /* TouchBarController.m */,
 				FA0000000000000000000003 /* TouchBarController.h */,
 				FA0000000000000000000005 /* FullScreenControlBarController.m */,
@@ -917,6 +953,12 @@
 				7FFA8FEB062BA6330008D381 /* ServerBase.h in Headers */,
 				7FB6A8D1068AB5E3005E5E49 /* ServerFromRendezvous.h in Headers */,
 				D15C00010000000000000006 /* ARDAuthHelper.h in Headers */,
+				A1D000010000000000000001 /* ARDDisplayConfiguration.h in Headers */,
+				A1D000010000000000000002 /* ARDDisplayLayout.h in Headers */,
+				A1D000010000000000000003 /* ARDMiscStatusReader.h in Headers */,
+				A1D000010000000000000004 /* ARDPseudoEncodingReader.h in Headers */,
+				A1D000010000000000000005 /* ARDRecordLayer.h in Headers */,
+				A1D000010000000000000006 /* ARDSessionSelectReader.h in Headers */,
 				D15C00010000000000000001 /* ServerFromDiscovery.h in Headers */,
 				7FD35C1A06CC583A00648090 /* ProfileDataManager.h in Headers */,
 				E2F3A2CB06D44755005EB917 /* PrefController.h in Headers */,
@@ -1059,6 +1101,12 @@
 			buildActionMask = 2147483647;
 			files = (
 				DFAFAAC6195AD8BED800FFDD /* ARDAuthHelper.m in Sources */,
+				A1D000030000000000000001 /* ARDDisplayConfiguration.m in Sources */,
+				A1D000030000000000000002 /* ARDDisplayLayout.m in Sources */,
+				A1D000030000000000000003 /* ARDMiscStatusReader.m in Sources */,
+				A1D000030000000000000004 /* ARDPseudoEncodingReader.m in Sources */,
+				A1D000030000000000000005 /* ARDRecordLayer.m in Sources */,
+				A1D000030000000000000006 /* ARDSessionSelectReader.m in Sources */,
 				FA0000000000000000000001 /* TouchBarController.m in Sources */,
 				FA0000000000000000000004 /* FullScreenControlBarController.m in Sources */,
 				FA0000000000000000000007 /* ConnectionShortcutRecorderView.m in Sources */,

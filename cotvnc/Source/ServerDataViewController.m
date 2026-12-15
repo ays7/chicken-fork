@@ -192,11 +192,9 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     [rdpScalePopup setToolTip:rdpScaleTip];
     [rdpScaleLabel setToolTip:rdpScaleTip];
 
-    [ardCurtain setToolTip:NSLocalizedString(@"ConnTip_ARDCurtain", nil)];
-
-    NSString *curtainMsgTip = NSLocalizedString(@"ConnTip_ARDCurtainMessage", nil);
-    [ardCurtainMessage setToolTip:curtainMsgTip];
-    [ardCurtainMessageLabel setToolTip:curtainMsgTip];
+    NSString *ardDisplayTip = NSLocalizedString(@"ConnTip_ARDDisplayMode", nil);
+    [ardDisplayPopup setToolTip:ardDisplayTip];
+    [ardDisplayLabel setToolTip:ardDisplayTip];
 
     [useSshTunnel setToolTip:NSLocalizedString(@"ConnTip_UseSSHTunnel", nil)];
 
@@ -261,16 +259,15 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     [rdpScaleLabel setHidden:!isRDP];
     [rdpScalePopup setHidden:!isRDP];
 
-    [ardCurtain setHidden:!isARD];
-    [ardCurtainMessageLabel setHidden:!isARD];
-    [ardCurtainMessage setHidden:!isARD];
+    [ardDisplayLabel setHidden:!isARD];
+    [ardDisplayPopup setHidden:!isARD];
     BOOL showQuality = (isARD || isVNC);
     [ardQualityLabel setHidden:!showQuality];
     [ardQualityPopup setHidden:!showQuality];
 
     NSTextField *leftLabels[] = {
         protocolLabel, hostLabel, displayLabel, usernameLabel,
-        passwordLabel, profileLabel, ardQualityLabel, sshHostLabel
+        passwordLabel, profileLabel, ardQualityLabel, ardDisplayLabel, sshHostLabel
     };
     CGFloat maxLabelW = 0.0;
     for (size_t i = 0; i < sizeof(leftLabels) / sizeof(leftLabels[0]); i++) {
@@ -327,9 +324,8 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     SET_RECT_XWY(useRetina, ctrlX - 2.0, fieldW + 4.0, 212);
     SET_POS_XY(rdpScaleLabel, ctrlX + 14.0, 190);
     SET_POS_XY(rdpScalePopup, ctrlX + 94.0, 185);
-    SET_RECT_XWY(ardCurtain, ctrlX - 2.0, fieldW + 4.0, 186);
-    SET_POS_XY(ardCurtainMessageLabel, ctrlX + 14.0, 161);
-    SET_RECT_XWY(ardCurtainMessage, ctrlX + 94.0, MAX(120.0, rightEdge - (ctrlX + 94.0)), 159);
+    SET_POS(ardDisplayLabel, 180);
+    SET_RECT_XWY(ardDisplayPopup, ctrlX - 3.0, fieldW + 6.0, 175);
     SET_RECT_XWY(useSshTunnel, ctrlX - 2.0, fieldW + 4.0, 128);
     SET_RECT_XWY(sshHost, ctrlX, fieldW, 100);
     SET_POS(sshHostLabel, 105);
@@ -366,13 +362,8 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
         }
     } else if (isARD) {
         if (![mServer viewOnly]) {
-            [fullscreen setNextKeyView: ardCurtain];
-            if ([mServer ardCurtainEnabled]) {
-                [ardCurtain setNextKeyView: ardCurtainMessage];
-                [ardCurtainMessage setNextKeyView: useSshTunnel];
-            } else {
-                [ardCurtain setNextKeyView: useSshTunnel];
-            }
+            [fullscreen setNextKeyView: ardDisplayPopup];
+            [ardDisplayPopup setNextKeyView: useSshTunnel];
         } else {
             [fullscreen setNextKeyView: useSshTunnel];
         }
@@ -475,9 +466,9 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 		if (![rdpScalePopup selectItemWithTag:[mServer rdpScaleFactor]]) {
 			[rdpScalePopup selectItemWithTag:0];
 		}
-		BOOL ardCurtainOn = [mServer ardCurtainEnabled];
-		[ardCurtain setIntValue:ardCurtainOn ? 1 : 0];
-		[ardCurtainMessage setStringValue:[mServer ardCurtainMessage] ? [mServer ardCurtainMessage] : @""];
+		if (![ardDisplayPopup selectItemWithTag:[mServer ardDisplayMode]]) {
+			[ardDisplayPopup selectItemWithTag:ARDDisplayModePhysical];
+		}
 		if (![ardQualityPopup selectItemWithTag:[mServer ardQualityMode]]) {
 			[ardQualityPopup selectItemWithTag:0];
 		}
@@ -505,10 +496,8 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
         [rdpScalePopup setEnabled:(proto == RemoteProtocolRDP && [mServer useRetina])];
 
         BOOL ardInteractive = (proto == RemoteProtocolARD && ![mServer viewOnly]);
-        [ardCurtain setEnabled:ardInteractive];
-        BOOL ardMsgEnabled = (ardInteractive && [mServer ardCurtainEnabled]);
-        [ardCurtainMessageLabel setEnabled:ardMsgEnabled];
-        [ardCurtainMessage setEnabled:ardMsgEnabled];
+        [ardDisplayLabel setEnabled:ardInteractive];
+        [ardDisplayPopup setEnabled:ardInteractive];
         BOOL supportsQuality = (proto == RemoteProtocolARD || proto == RemoteProtocolVNC);
         [ardQualityLabel setEnabled:supportsQuality];
         [ardQualityPopup setEnabled:supportsQuality];
@@ -536,9 +525,8 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 		[useRetina setEnabled: NO];
 		[rdpScaleLabel setEnabled: NO];
 		[rdpScalePopup setEnabled: NO];
-		[ardCurtain setEnabled: NO];
-		[ardCurtainMessageLabel setEnabled: NO];
-		[ardCurtainMessage setEnabled: NO];
+		[ardDisplayLabel setEnabled: NO];
+		[ardDisplayPopup setEnabled: NO];
 		[ardQualityLabel setEnabled: NO];
 		[ardQualityPopup setEnabled: NO];
 		[profilePopup setEnabled: NO];
@@ -558,8 +546,7 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 		[useAllScreens setIntValue:0];
 		[useRetina setIntValue:0];
 		[rdpScalePopup selectItemWithTag:0];
-		[ardCurtain setIntValue:0];
-		[ardCurtainMessage setStringValue:@""];
+		[ardDisplayPopup selectItemWithTag:ARDDisplayModePhysical];
 		[ardQualityPopup selectItemWithTag:0];
 
 		[viewOnly setIntValue:0];
@@ -734,13 +721,6 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
             [mServer setUsername:[sender stringValue]];
         }
     }
-    else if( ardCurtainMessage == sender )
-    {
-        if( nil != mServer )
-        {
-            [mServer setArdCurtainMessage:[sender stringValue]];
-        }
-    }
 	else if( hostName == sender )
 	{
 		if( nil != mServer && [mServer doYouSupport:EDIT_ADDRESS] )
@@ -835,10 +815,8 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 		[mServer setViewOnly:![mServer viewOnly]];
 		if ([mServer remoteProtocol] == RemoteProtocolARD) {
 			BOOL ardInteractive = ![mServer viewOnly];
-			[ardCurtain setEnabled:ardInteractive];
-			BOOL ardMsgEnabled = (ardInteractive && [mServer ardCurtainEnabled]);
-			[ardCurtainMessageLabel setEnabled:ardMsgEnabled];
-			[ardCurtainMessage setEnabled:ardMsgEnabled];
+			[ardDisplayLabel setEnabled:ardInteractive];
+			[ardDisplayPopup setEnabled:ardInteractive];
 			[self layoutForProtocol:RemoteProtocolARD];
 		}
 	}
@@ -897,24 +875,12 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 	}
 }
 
-- (IBAction)ardCurtainChanged:(id)sender
+- (IBAction)ardDisplayModeChanged:(id)sender
 {
 	if( nil != mServer )
 	{
-		BOOL enabled = ([sender state] == NSControlStateValueOn);
-		[mServer setArdCurtainEnabled:enabled];
-		BOOL msgEnabled = (enabled && ![mServer viewOnly]);
-		[ardCurtainMessageLabel setEnabled:msgEnabled];
-		[ardCurtainMessage setEnabled:msgEnabled];
-		[self layoutForProtocol:[mServer remoteProtocol]];
-	}
-}
-
-- (IBAction)ardCurtainMessageChanged:(id)sender
-{
-	if( nil != mServer )
-	{
-		[mServer setArdCurtainMessage:[sender stringValue]];
+		NSInteger tag = [[sender selectedItem] tag];
+		[mServer setArdDisplayMode:(int)tag];
 	}
 }
 
@@ -1066,9 +1032,6 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     if ([mServer remoteProtocol] != RemoteProtocolVNC && [username stringValue]) {
         [mServer setUsername:[username stringValue]];
     }
-    if ([mServer remoteProtocol] == RemoteProtocolARD && [ardCurtainMessage stringValue]) {
-        [mServer setArdCurtainMessage:[ardCurtainMessage stringValue]];
-    }
     if ([mServer doYouSupport:EDIT_PASSWORD]) {
         NSString *pwd = [password stringValue];
         if ([pwd length] > 0 || [rememberPwd state])
@@ -1169,9 +1132,8 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     [useRetina setEnabled: NO];
     [rdpScaleLabel setEnabled: NO];
     [rdpScalePopup setEnabled: NO];
-    [ardCurtain setEnabled: NO];
-    [ardCurtainMessageLabel setEnabled: NO];
-    [ardCurtainMessage setEnabled: NO];
+    [ardDisplayLabel setEnabled: NO];
+    [ardDisplayPopup setEnabled: NO];
     [ardQualityLabel setEnabled: NO];
     [ardQualityPopup setEnabled: NO];
     [useSshTunnel setEnabled: NO];

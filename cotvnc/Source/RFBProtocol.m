@@ -19,6 +19,7 @@
  */
 
 #import "RFBProtocol.h"
+#import "ARDMiscStatusReader.h"
 #import "CARD8Reader.h"
 #import "debug.h"
 #import "FrameBuffer.h"
@@ -38,19 +39,27 @@
 
 - (id)initWithConnection:(RFBConnection*)aConnection serverInfo:(id)info
 {
+    return [self initWithConnection:aConnection serverInfo:info deferInitialSetup:NO];
+}
+
+- (id)initWithConnection:(RFBConnection*)aConnection serverInfo:(id)info deferInitialSetup:(BOOL)deferSetup
+{
     if (self = [super init]) {
         connection = aConnection;
-        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBProtocol: Initializing post-handshake RFB protocol handling...", connection, [connection fileDescriptor]);
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBProtocol: Initializing post-handshake RFB protocol handling (deferSetup=%@)...",
+                      connection, [connection fileDescriptor], deferSetup ? @"YES" : @"NO");
        
-        [self setPixelFormat:[info pixelFormatData]];
-
-        [self setEncodings];
+        if (!deferSetup) {
+            [self sendInitialSetupWithPixelFormat:[info pixelFormatData]];
+        }
 		typeReader = [[CARD8Reader alloc] initTarget:self action:@selector(receiveType:)];
         msgTypeReader[rfbFramebufferUpdate] = [[FrameBufferUpdateReader alloc]
                 initWithProtocol:self connection:connection];
         msgTypeReader[rfbSetColourMapEntries] = [[SetColorMapEntriesReader alloc] initWithProtocol:self connection:connection];
         msgTypeReader[rfbBell] = nil;
         msgTypeReader[rfbServerCutText] = [[ServerCutTextReader alloc]
+                initWithProtocol:self connection:connection];
+        msgTypeReader[rfbAppleMiscStatus] = [[ARDMiscStatusReader alloc]
                 initWithProtocol:self connection:connection];
 
         DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBProtocol: Setting socket reader to typeReader (CARD8Reader)...", connection, [connection fileDescriptor]);
@@ -62,6 +71,12 @@
                    object:[connection profile]];
 	}
     return self;
+}
+
+- (void)sendInitialSetupWithPixelFormat:(rfbPixelFormat *)aFormat
+{
+    [self setPixelFormat:aFormat];
+    [self setEncodings];
 }
 
 - (void)dealloc
@@ -88,8 +103,9 @@
 {
     Profile* profile = [connection profile];
     ARDQualityMode ardQuality = [self effectiveArdQualityMode];
+    BOOL isApple889 = [connection negotiatedApple889];
     if (ardQuality != ARDQualityModeProfile) {
-        CARD32 encList[16];
+        CARD32 encList[32];
         CARD16 count = 0;
 
         encList[count++] = rfbEncodingCopyRect;
@@ -117,18 +133,28 @@
         encList[count++] = rfbEncodingDesktopName;
         encList[count++] = rfbEncodingLastRect;
         encList[count++] = rfbEncodingDesktopSize;
-        encList[count++] = rfbEncodingExtendedClipboard;
+        if (!isApple889) {
+            encList[count++] = rfbEncodingExtendedClipboard;
+        }
         if (![connection viewOnly]) {
             encList[count++] = rfbEncodingPointerPos;
             encList[count++] = rfbEncodingRichCursor;
+        }
+        if (isApple889) {
+            encList[count++] = rfbEncodingAppleCursorPosition;
+            encList[count++] = rfbEncodingAppleDisplayInfo;
+            encList[count++] = rfbEncodingAppleRekey;
+            encList[count++] = rfbEncodingAppleDisplayLayout;
+            encList[count++] = rfbEncodingAppleVendorKeysyms;
+            encList[count++] = rfbEncodingAppleKeyboardSource;
         }
 
         rfbSetEncodingsMsg msg;
         memset(&msg, 0, sizeof(msg));
         msg.type = rfbSetEncodings;
         msg.nEncodings = htons(count);
-        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBProtocol setEncodings (quality=%ld): sending %d encodings...",
-                      connection, [connection fileDescriptor], (long)ardQuality, count);
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBProtocol setEncodings (quality=%ld, apple889=%@): sending %d encodings...",
+                      connection, [connection fileDescriptor], (long)ardQuality, isApple889 ? @"YES" : @"NO", count);
         [connection writeBufferedBytes:(unsigned char*)&msg length:sizeof(msg)];
         for (CARD16 i = 0; i < count; i++) {
             CARD32 enc = htonl(encList[i]);
@@ -138,20 +164,37 @@
     }
 
     CARD16 i;
-    CARD16 l = [profile numEnabledEncodingsIfViewOnly:[connection viewOnly]];
+    CARD16 baseCount = [profile numEnabledEncodingsIfViewOnly:[connection viewOnly]];
+    static const CARD32 kAppleMetaEncodings[] = {
+        rfbEncodingAppleCursorPosition,
+        rfbEncodingAppleDisplayInfo,
+        rfbEncodingAppleRekey,
+        rfbEncodingAppleDisplayLayout,
+        rfbEncodingAppleVendorKeysyms,
+        rfbEncodingAppleKeyboardSource,
+    };
+    CARD16 appleCount = isApple889 ? (CARD16)(sizeof(kAppleMetaEncodings) / sizeof(kAppleMetaEncodings[0])) : 0;
+    CARD16 totalCount = baseCount + appleCount;
     rfbSetEncodingsMsg msg;
     memset(&msg, 0, sizeof(msg));
 
     msg.type = rfbSetEncodings;
-    msg.nEncodings = htons(l);
+    msg.nEncodings = htons(totalCount);
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBProtocol sendType: sent client message type %u (rfbSetEncodings)", connection, [connection fileDescriptor], rfbSetEncodings);
-    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBProtocol setEncodings: sending %d encodings...", connection, [connection fileDescriptor], l);
+    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBProtocol setEncodings: sending %d encodings (apple889=%@)...", connection, [connection fileDescriptor], totalCount, isApple889 ? @"YES" : @"NO");
     [connection writeBufferedBytes:(unsigned char*)&msg length:sizeof(msg)];
 
-    for(i=0; i<l; i++) {
+    for(i=0; i<baseCount; i++) {
         CARD32  encVal = [profile encodingAtIndex:i];
         CARD32  enc = htonl(encVal);
         DiagnosticLog(DiagnosticLogLevelBasic, @"  Encoding #%d: %u (0x%X)", i, encVal, encVal);
+        [connection writeBufferedBytes:(unsigned char*)&enc
+                                length:sizeof(CARD32)];
+    }
+    for (i = 0; i < appleCount; i++) {
+        CARD32 encVal = kAppleMetaEncodings[i];
+        CARD32 enc = htonl(encVal);
+        DiagnosticLog(DiagnosticLogLevelBasic, @"  Apple Encoding #%d: %u (0x%X)", baseCount + i, encVal, encVal);
         [connection writeBufferedBytes:(unsigned char*)&enc
                                 length:sizeof(CARD32)];
     }
@@ -253,6 +296,7 @@
             case rfbSetColourMapEntries: typeName = @"rfbSetColourMapEntries"; break;
             case rfbBell:                typeName = @"rfbBell"; break;
             case rfbServerCutText:       typeName = @"rfbServerCutText"; break;
+            case rfbAppleMiscStatus:     typeName = @"rfbAppleMiscStatus"; break;
         }
         DiagnosticLog(reqLevel, @"[Conn %p fd=%d] RFBProtocol receiveType: received server message type %u (%@)", connection, [connection fileDescriptor], t, typeName);
     }

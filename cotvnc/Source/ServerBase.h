@@ -54,8 +54,7 @@
     NSString            *_shortcutCharacters;
     NSEventModifierFlags _shortcutModifiers;
 
-    BOOL      _ardCurtainEnabled;
-    NSString *_ardCurtainMessage;
+    int       _ardDisplayMode;  // ARDDisplayMode (0..1)
     int       _ardQualityMode;  // ARDQualityMode (0..3)
 }
 
@@ -122,10 +121,8 @@
 - (void)setShortcutModifiers:(NSEventModifierFlags)modifiers;
 - (NSString *)shortcutDisplayString;
 
-- (BOOL)ardCurtainEnabled;
-- (void)setArdCurtainEnabled:(BOOL)enabled;
-- (NSString *)ardCurtainMessage;
-- (void)setArdCurtainMessage:(NSString *)message;
+- (int)ardDisplayMode;
+- (void)setArdDisplayMode:(int)displayMode;
 - (int)ardQualityMode;
 - (void)setArdQualityMode:(int)qualityMode;
 

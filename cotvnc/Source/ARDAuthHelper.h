@@ -11,9 +11,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, readonly) NSData *clientPublicKey;
 @property (nonatomic, readonly) NSData *encryptedCredentials;
+@property (nonatomic, readonly) NSData *loginKey;
 
 - (instancetype)initWithClientPublicKey:(NSData *)clientPublicKey
-                   encryptedCredentials:(NSData *)encryptedCredentials;
+                   encryptedCredentials:(NSData *)encryptedCredentials
+                               loginKey:(NSData *)loginKey;
 
 @end
 
@@ -24,6 +26,10 @@ NS_ASSUME_NONNULL_BEGIN
                                                       peerKey:(NSData *)peerKey
                                                      username:(NSString *)username
                                                      password:(NSString *)password;
+
++ (nullable NSData *)encryptCredentialsBlockWithUsername:(NSString *)username
+                                                password:(NSString *)password
+                                                loginKey:(NSData *)loginKey;
 
 @end
 

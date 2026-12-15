@@ -26,6 +26,8 @@
 #import "ByteBlockReader.h"
 #import "RFBStringReader.h"
 #import "ARDAuthHelper.h"
+#import "ARDSessionSelectReader.h"
+#import "Session.h"
 #import "debug.h"
 
 /* This handles the handshaking messages from the server. */
@@ -68,7 +70,7 @@
 {
     unsigned char shared = [connection connectShared] ? 1 : 0;
     if ([connection negotiatedApple889]) {
-        shared |= rfbClientInitExtendedFlag;
+        shared |= rfbClientInitExtendedFlag | rfbClientInitSessionSelectFlag;
     }
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Sending ClientInit byte (0x%02X, apple889=%@)...",
                   connection, [connection fileDescriptor], shared, [connection negotiatedApple889] ? @"YES" : @"NO");
@@ -224,6 +226,8 @@
                 return;
             }
 
+            [self->connection setArdLoginKey:[result loginKey]];
+
             NSMutableData *payload = [NSMutableData dataWithCapacity:128 + keySize];
             [payload appendData:[result encryptedCredentials]];
             [payload appendData:[result clientPublicKey]];
@@ -306,8 +310,8 @@
             return;
         case rfbVncAuthFailed:
             DiagnosticLog(DiagnosticLogLevelBasic, @"Authentication FAILED (rfbVncAuthFailed = 1).");
-            if ([connection protocolMinorVersion] >= 8) {
-                 // 3.8+ We get an error return string (unlocalized)
+            if ([connection protocolMinorVersion] >= 8 && ![connection negotiatedApple889]) {
+                 // 3.8+ We get an error return string (unlocalized); RFB 003.889 sends no reason string.
                 [connFailedReader readString];
                 return;
             }
@@ -360,7 +364,83 @@
             [connection setIsAppleServer:YES];
         }
     }
+    if ([connection negotiatedApple889] &&
+        [serverMsg hasAppleExtendedInit] &&
+        ([serverMsg appleServerFlags] & 0x04u) != 0) {
+        DiagnosticLog(DiagnosticLogLevelBasic, @"Apple ServerInit indicates Session Select (flags=0x%08X). Reading offer...", [serverMsg appleServerFlags]);
+        pendingServerInit = serverMsg;
+        sessionSelectReader = [[ARDSessionSelectReader alloc] initWithConnection:connection];
+        __weak RFBHandshaker *weakSelf = self;
+        [sessionSelectReader readOfferWithCompletion:^(ARDSessionSelectOffer *offer) {
+            RFBHandshaker *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            if (!offer) {
+                [strongSelf->connection terminateConnection:NSLocalizedString(@"ProtocolError", nil)];
+                return;
+            }
+            [strongSelf _handleSessionSelectOffer:offer previouslyDeclined:NO];
+        }];
+        return;
+    }
+
     [connection start:serverMsg];
+}
+
+- (void)_handleSessionSelectOffer:(ARDSessionSelectOffer *)offer previouslyDeclined:(BOOL)declined
+{
+    DiagnosticLog(DiagnosticLogLevelBasic, @"Session Select offer: consoleUser='%@', commands=0x%X, declined=%@",
+                  offer.consoleUser, (unsigned int)offer.commands, declined ? @"YES" : @"NO");
+
+    __weak RFBHandshaker *weakSelf = self;
+    [connection promptForSessionSelectWithOffer:offer
+                             previouslyDeclined:declined
+                                     completion:^(BOOL cancelled, ARDSessionSelectCommand selectedCommand) {
+        RFBHandshaker *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        RFBConnection *conn = strongSelf->connection;
+        if (!conn) return;
+
+        if (cancelled) {
+            [[conn session] terminateConnectionWithoutReconnect:nil];
+            return;
+        }
+
+        NSData *sealedCreds = nil;
+        if (selectedCommand == ARDSessionSelectCommandLogInAsSelf) {
+            NSData *loginKey = [conn ardLoginKey];
+            sealedCreds = [ARDAuthHelper encryptCredentialsBlockWithUsername:([conn username] ?: @"")
+                                                                    password:([conn password] ?: @"")
+                                                                    loginKey:loginKey];
+            if (!sealedCreds) {
+                [conn terminateConnection:NSLocalizedString(@"AuthenticationFailed", nil)];
+                return;
+            }
+        }
+
+        NSString *viewerName = [[NSHost currentHost] localizedName] ?: @"Chicken Fork";
+        NSData *answer = [ARDSessionSelectReader encodeAnswerWithCommand:selectedCommand
+                                                              viewerName:viewerName
+                                                       sealedCredentials:sealedCreds];
+        DiagnosticLog(DiagnosticLogLevelBasic, @"Sending Session Select answer (command=%u, %lu bytes)...",
+                      (unsigned)selectedCommand, (unsigned long)[answer length]);
+        [conn writeBytes:(unsigned char *)[answer bytes] length:(unsigned int)[answer length]];
+
+        [strongSelf->sessionSelectReader readVerdictWithCompletion:^(BOOL accepted, ARDSessionSelectOffer *declinedOffer) {
+            RFBHandshaker *s2 = weakSelf;
+            if (!s2) return;
+            if (accepted) {
+                DiagnosticLog(DiagnosticLogLevelBasic, @"Session Select accepted! Proceeding to session start.");
+                ServerInitMessage *initMsg = s2->pendingServerInit;
+                s2->pendingServerInit = nil;
+                s2->sessionSelectReader = nil;
+                [s2->connection start:initMsg];
+            } else if (declinedOffer && declinedOffer.commands != 0) {
+                [s2 _handleSessionSelectOffer:declinedOffer previouslyDeclined:YES];
+            } else {
+                [[s2->connection session] terminateConnectionWithoutReconnect:NSLocalizedString(@"ArdSessionSelectDeclined", nil)];
+            }
+        }];
+    }];
 }
 
 - (void)connFailed:(NSString*)theReason
