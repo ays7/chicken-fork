@@ -69,6 +69,14 @@ static inline void ARDAppendZeros(NSMutableData *data, NSUInteger count)
 
 + (ARDVirtualDisplayMode)modeFittingPointSize:(NSSize)pointSize backingScale:(CGFloat)backingScale
 {
+    return [self modeFittingPointSize:pointSize backingScale:backingScale refreshRate:30.0 alignTo16Points:NO];
+}
+
++ (ARDVirtualDisplayMode)modeFittingPointSize:(NSSize)pointSize
+                                 backingScale:(CGFloat)backingScale
+                                  refreshRate:(double)refreshRate
+                              alignTo16Points:(BOOL)align16
+{
     uint32_t scale = (backingScale >= 1.5) ? 2u : 1u;
     NSInteger wantedW = MAX((NSInteger)llround(pointSize.width), 1);
     NSInteger wantedH = MAX((NSInteger)llround(pointSize.height), 1);
@@ -88,6 +96,13 @@ static inline void ARDAppendZeros(NSMutableData *data, NSUInteger count)
     uint32_t clampedPtW = (uint32_t)MAX(wantedW, (NSInteger)minW);
     uint32_t clampedPtH = (uint32_t)MAX(wantedH, (NSInteger)minH);
 
+    if (align16) {
+        clampedPtW = (clampedPtW + 8u) & ~15u;
+        clampedPtH = (clampedPtH + 8u) & ~15u;
+        if (clampedPtW < minW) clampedPtW = (minW + 15u) & ~15u;
+        if (clampedPtH < minH) clampedPtH = (minH + 15u) & ~15u;
+    }
+
     uint32_t pxW = MIN(clampedPtW * scale, kARDMaxPixelWidth) & ~1u;
     uint32_t pxH = MIN(clampedPtH * scale, kARDMaxPixelHeight) & ~1u;
     uint32_t ptW = pxW / scale;
@@ -98,7 +113,7 @@ static inline void ARDAppendZeros(NSMutableData *data, NSUInteger count)
     m.pixelHeight = pxH;
     m.pointWidth  = ptW;
     m.pointHeight = ptH;
-    m.refreshRate = 30.0;
+    m.refreshRate = (refreshRate > 0.0) ? refreshRate : 30.0;
     m.isHDR       = NO;
     return m;
 }

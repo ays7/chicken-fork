@@ -47,8 +47,9 @@ typedef NS_ENUM(NSInteger, ARDQualityMode) {
 };
 
 typedef NS_ENUM(NSInteger, ARDDisplayMode) {
-	ARDDisplayModePhysical = 0,
-	ARDDisplayModeVirtual  = 1,
+	ARDDisplayModePhysical        = 0,
+	ARDDisplayModeVirtual         = 1,
+	ARDDisplayModeHighPerformance = 2,
 };
 
 @class Profile;

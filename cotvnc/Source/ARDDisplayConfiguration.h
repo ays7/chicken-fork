@@ -35,6 +35,12 @@ typedef struct {
 /// clamped within [800x600 .. 3840x2160] backing pixels with even pixel dimensions.
 + (ARDVirtualDisplayMode)modeFittingPointSize:(NSSize)pointSize backingScale:(CGFloat)backingScale;
 
+/// Extended variant supporting 60 Hz refresh rate (High Performance) and 16-point alignment (Mode 5 Constrained).
++ (ARDVirtualDisplayMode)modeFittingPointSize:(NSSize)pointSize
+                                 backingScale:(CGFloat)backingScale
+                                  refreshRate:(double)refreshRate
+                              alignTo16Points:(BOOL)align16;
+
 /// Builds SetDisplayConfiguration (0x1d) for a single virtual display.
 + (NSData *)setDisplayConfigurationMessageForMode:(ARDVirtualDisplayMode)mode dynamic:(BOOL)dynamic;
 

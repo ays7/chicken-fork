@@ -142,6 +142,13 @@
                                     <action selector="setScaleNativePixels:" target="-1" id="scale-act-pixels"/>
                                 </connections>
                             </menuItem>
+                            <menuItem isSeparatorItem="YES" id="ard-audio-sep-1"/>
+                            <menuItem title="Mute Remote Audio" id="ard-audio-mute-1">
+                                <modifierMask key="keyEquivalentModifierMask"/>
+                                <connections>
+                                    <action selector="toggleArdRemoteAudioMute:" target="-1" id="ard-audio-act-1"/>
+                                </connections>
+                            </menuItem>
                             <menuItem isSeparatorItem="YES" id="1019">
                                 <modifierMask key="keyEquivalentModifierMask" command="YES"/>
                             </menuItem>

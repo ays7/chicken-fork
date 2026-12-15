@@ -22,6 +22,8 @@
 #import "AppDelegate.h"
 #import "ARDDisplayConfiguration.h"
 #import "ARDDisplayLayout.h"
+#import "ARDMediaNegotiation.h"
+#import "ARDMediaSession.h"
 #import "ARDMiscStatusReader.h"
 #import "ARDRecordLayer.h"
 #import "ARDSessionSelectReader.h"
@@ -176,11 +178,18 @@
         [socketHandler closeFile];
         socketHandler = nil;
     }
+    [_ardMediaSession stop];
+    _ardMediaSession = nil;
+    [rfbView clearVideoPixelBuffer];
     _ardRecordLayer = nil;
     _ardLoginKey = nil;
     _ardDisplayLayout = nil;
     _virtualDisplayActive = NO;
     _virtualDisplayOpening = NO;
+    _highPerformanceMode = NO;
+    _highPerformanceNeedsInitialResize = NO;
+    _hasPendingMediaPorts = NO;
+    _mediaOfferInFlight = NO;
     _awaitingAppleRekey = NO;
     _awaitingVirtualDisplayLayout = NO;
     _hasPendingVirtualDisplaySize = NO;
@@ -363,10 +372,32 @@
     _serverSupportsVirtualDisplay = _negotiatedApple889 &&
                                     [info hasAppleExtendedInit] &&
                                     [info supportsAppleMessageType:rfbAppleSetDisplayConfiguration];
+    _serverSupportsMediaStream = _negotiatedApple889 &&
+                                 [info hasAppleExtendedInit] &&
+                                 [info supportsAppleMessageType:rfbAppleMediaOffer];
+
+    ARDDisplayMode requestedDisplayMode = ARDDisplayModePhysical;
+    if ([server_ respondsToSelector:@selector(ardDisplayMode)]) {
+        requestedDisplayMode = (ARDDisplayMode)[server_ ardDisplayMode];
+    }
+
     _virtualDisplayDesired = _negotiatedApple889 &&
                              ![self viewOnly] &&
-                             [server_ respondsToSelector:@selector(ardDisplayMode)] &&
-                             ([server_ ardDisplayMode] == ARDDisplayModeVirtual);
+                             (requestedDisplayMode == ARDDisplayModeVirtual ||
+                              requestedDisplayMode == ARDDisplayModeHighPerformance);
+
+    _highPerformanceMode = NO;
+    _highPerformanceNeedsInitialResize = NO;
+    _hasPendingMediaPorts = NO;
+    _mediaOfferInFlight = NO;
+    if (requestedDisplayMode == ARDDisplayModeHighPerformance && _negotiatedApple889 && ![self viewOnly]) {
+        if (sshTunnel != nil) {
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] SSH tunnel active: falling back from High Performance (UDP) to Virtual Display (TCP RFB).", self, [self fileDescriptor]);
+        } else if (_serverSupportsMediaStream && _serverSupportsVirtualDisplay) {
+            _highPerformanceMode = YES;
+            _highPerformanceNeedsInitialResize = YES;
+        }
+    }
     _virtualDisplayActive = NO;
     _virtualDisplayOpening = NO;
     _awaitingAppleRekey = NO;
@@ -1265,6 +1296,12 @@ static NSData *compressZlib(NSData *uncompressedData) {
     }
 
     if (justActivatedVirtualDisplay) {
+        if (_highPerformanceMode) {
+            // In High Performance mode, wait for 0x3f2 ports + answer before applying window size.
+            [self _sendAppleAutoFramebufferUpdateForHighPerformance];
+            [self _trySendMediaOfferIfReady];
+            return;
+        }
         [self requestUpdate:NSMakeRect(0, 0, newSize.width, newSize.height) incremental:NO];
         [self _sendAppleAutoFramebufferUpdateForSize:newSize];
         // Apply window-matched dynamic resolution now that the canonical virtual display exists.
@@ -1274,6 +1311,12 @@ static NSData *compressZlib(NSData *uncompressedData) {
 
     if (_awaitingVirtualDisplayLayout) {
         _awaitingVirtualDisplayLayout = NO;
+    }
+
+    if (_highPerformanceMode) {
+        [self _sendAppleAutoFramebufferUpdateForHighPerformance];
+        [self _trySendMediaOfferIfReady];
+        return;
     }
 
     // Request a full non-incremental frame before re-arming AutoFrameBufferUpdate
@@ -1288,6 +1331,171 @@ static NSData *compressZlib(NSData *uncompressedData) {
         _hasPendingVirtualDisplaySize = NO;
         [self writeSetDesktopSize:queuedSize];
     }
+}
+
+- (void)_sendAppleAutoFramebufferUpdateForHighPerformance
+{
+    if (!_negotiatedApple889) return;
+    // Arm 1/s on 1x1 pixel so cursor updates stay alive while the UDP media stream carries video.
+    NSData *autoMsg = [ARDDisplayConfiguration autoFramebufferUpdateMessageWithIntervalMicroseconds:1000000u width:1 height:1];
+    [self writeBytes:(unsigned char *)[autoMsg bytes] length:(unsigned int)[autoMsg length]];
+    _appleAutoUpdateArmed = YES;
+}
+
+- (BOOL)wantsAppleMediaStream
+{
+    return _highPerformanceMode;
+}
+
+- (BOOL)isHighPerformanceActive
+{
+    return _highPerformanceMode && _virtualDisplayActive;
+}
+
+- (BOOL)isRemoteAudioMuted
+{
+    return [_ardMediaSession isAudioMuted];
+}
+
+- (void)setRemoteAudioMuted:(BOOL)muted
+{
+    [_ardMediaSession setAudioMuted:muted];
+}
+
+- (ARDMediaBandwidthProfile)_effectiveBandwidthProfile
+{
+    if ([server_ respondsToSelector:@selector(ardQualityMode)] &&
+        (ARDQualityMode)[server_ ardQualityMode] == ARDQualityModeFast) {
+        return ARDMediaBandwidthProfileConstrained;
+    }
+    return ARDMediaBandwidthProfileFull;
+}
+
+- (void)handleAppleMediaStreamData:(NSData *)mediaData
+{
+    ARDMediaReply *reply = [ARDMediaReply replyWithPayloadData:mediaData];
+    if (!reply) {
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Unparseable 0x3f2 media reply (%lu bytes).",
+                      self, [self fileDescriptor], (unsigned long)[mediaData length]);
+        return;
+    }
+
+    switch (reply.kind) {
+        case ARDMediaReplyKindPorts:
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] High Performance 0x3f2 Ports: audio=%u, video=%u, hdr=%@",
+                          self, [self fileDescriptor], (unsigned)reply.audioPort, (unsigned)reply.videoPort, reply.videoIsHDR ? @"YES" : @"NO");
+            if (_mediaOfferInFlight) {
+                return; // Mac occasionally repeats port announcement while offer is outstanding
+            }
+            _pendingAudioPort = reply.audioPort;
+            _pendingVideoPort = reply.videoPort;
+            _hasPendingMediaPorts = YES;
+            [self _trySendMediaOfferIfReady];
+            break;
+
+        case ARDMediaReplyKindAnswer:
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] High Performance 0x3f2 Answer received (%lu video leg(s)). Starting UDP stream...",
+                          self, [self fileDescriptor], (unsigned long)reply.answerVideoLegs);
+            _mediaOfferInFlight = NO;
+            [_ardMediaSession handleMediaAnswer];
+            if (_highPerformanceNeedsInitialResize) {
+                _highPerformanceNeedsInitialResize = NO;
+                [self _sendVirtualDisplaySizeForCurrentWindow];
+            } else if (_hasPendingVirtualDisplaySize && _virtualDisplayActive) {
+                NSSize queuedSize = _pendingVirtualDisplaySize;
+                _hasPendingVirtualDisplaySize = NO;
+                [self writeSetDesktopSize:queuedSize];
+            }
+            break;
+
+        case ARDMediaReplyKindFailure:
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] High Performance 0x3f2 Failure (reason=%ld, kind=%u, sub=%u). Falling back to Virtual Display (TCP).",
+                          self, [self fileDescriptor], (long)reply.failureReason, (unsigned)reply.failureKind, (unsigned)reply.failureSubCode);
+            [self _fallbackFromHighPerformanceToVirtualTCP];
+            break;
+
+        default:
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Unknown 0x3f2 media reply type=%u.", self, [self fileDescriptor], (unsigned)reply.rawType);
+            break;
+    }
+}
+
+- (void)_trySendMediaOfferIfReady
+{
+    if (!_highPerformanceMode || !_virtualDisplayActive || !_hasPendingMediaPorts || _mediaOfferInFlight || !_ardDisplayLayout) {
+        return;
+    }
+    int tcpFD = [self fileDescriptor];
+    if (tcpFD < 0) return;
+
+    if (!_ardMediaSession) {
+        _ardMediaSession = [[ARDMediaSession alloc] initWithSessionID:[NSUUID UUID]];
+        __weak RFBConnection *weakSelf = self;
+        _ardMediaSession.onVideoFrame = ^(CVPixelBufferRef pixelBuffer) {
+            RFBConnection *strongSelf = weakSelf;
+            if (!strongSelf || !strongSelf->_highPerformanceMode) return;
+            [strongSelf->rfbView presentVideoPixelBuffer:pixelBuffer];
+        };
+        _ardMediaSession.onFirstVideoFrame = ^{
+            RFBConnection *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] High Performance UDP HEVC stream rendering!", strongSelf, [strongSelf fileDescriptor]);
+            if ([strongSelf->session respondsToSelector:@selector(ardVirtualDisplayStateDidChange)]) {
+                [strongSelf->session ardVirtualDisplayStateDidChange];
+            }
+        };
+        _ardMediaSession.onStartupTimeout = ^{
+            RFBConnection *strongSelf = weakSelf;
+            if (!strongSelf || !strongSelf->_highPerformanceMode) return;
+            [strongSelf _fallbackFromHighPerformanceToVirtualTCP];
+        };
+    }
+
+    uint16_t w = (uint16_t)MIN(_ardDisplayLayout.framebufferWidth, 65535);
+    uint16_t h = (uint16_t)MIN(_ardDisplayLayout.framebufferHeight, 65535);
+    ARDMediaBandwidthProfile profile = [self _effectiveBandwidthProfile];
+
+    NSData *offer = [_ardMediaSession prepareOfferForTCPFileDescriptor:tcpFD
+                                                             audioPort:_pendingAudioPort
+                                                             videoPort:_pendingVideoPort
+                                                            videoWidth:w
+                                                           videoHeight:h
+                                                      bandwidthProfile:profile];
+    _hasPendingMediaPorts = NO;
+    if (!offer) {
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Failed to bind/prepare UDP media offer; falling back to Virtual Display (TCP).", self, [self fileDescriptor]);
+        [self _fallbackFromHighPerformanceToVirtualTCP];
+        return;
+    }
+
+    _mediaOfferInFlight = YES;
+    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Sending High Performance 0x1c MediaOffer (%lu bytes, %ux%u, mode=%u)...",
+                  self, [self fileDescriptor], (unsigned long)[offer length], (unsigned)w, (unsigned)h, (unsigned)profile);
+    [self writeBytes:(unsigned char *)[offer bytes] length:(unsigned int)[offer length]];
+}
+
+- (void)_fallbackFromHighPerformanceToVirtualTCP
+{
+    if (!_highPerformanceMode) return;
+    DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Switching from High Performance (UDP) to Virtual Display (TCP RFB)...", self, [self fileDescriptor]);
+    _highPerformanceMode = NO;
+    _highPerformanceNeedsInitialResize = NO;
+    _hasPendingMediaPorts = NO;
+    _mediaOfferInFlight = NO;
+    [_ardMediaSession stop];
+    _ardMediaSession = nil;
+    [rfbView clearVideoPixelBuffer];
+
+    if ([session respondsToSelector:@selector(ardVirtualDisplayStateDidChange)]) {
+        [session ardVirtualDisplayStateDidChange];
+    }
+
+    // Re-send SetEncodings without 0x3f2 so macOS resumes TCP ZRLE/Zlib framebuffer updates.
+    [rfbProtocol setEncodings];
+    [self writeBuffer];
+    NSSize fbSize = [frameBuffer size];
+    [self requestUpdate:NSMakeRect(0, 0, fbSize.width, fbSize.height) incremental:NO];
+    [self _sendAppleAutoFramebufferUpdateForSize:fbSize];
 }
 
 - (void)handleAppleMiscStatus:(uint16_t)command
@@ -1670,8 +1878,8 @@ static NSData *compressZlib(NSData *uncompressedData) {
         if (!_virtualDisplayActive || [self viewOnly]) {
             return;
         }
-        if (_awaitingVirtualDisplayLayout) {
-            // Keep at most one 0x1d display change in flight at a time; apply the latest size once the layout arrives.
+        if (_awaitingVirtualDisplayLayout || _mediaOfferInFlight) {
+            // Keep at most one 0x1d display change or media offer in flight at a time.
             _pendingVirtualDisplaySize = size;
             _hasPendingVirtualDisplaySize = YES;
             return;
@@ -1686,7 +1894,12 @@ static NSData *compressZlib(NSData *uncompressedData) {
 
         CGFloat localScale = [[session window] backingScaleFactor];
         if (localScale < 1.0) localScale = 1.0;
-        ARDVirtualDisplayMode mode = [ARDDisplayConfiguration modeFittingPointSize:size backingScale:localScale];
+        double refresh = _highPerformanceMode ? 60.0 : 30.0;
+        BOOL align16 = _highPerformanceMode && ([self _effectiveBandwidthProfile] == ARDMediaBandwidthProfileConstrained);
+        ARDVirtualDisplayMode mode = [ARDDisplayConfiguration modeFittingPointSize:size
+                                                                      backingScale:localScale
+                                                                       refreshRate:refresh
+                                                                   alignTo16Points:align16];
 
         // Disarm AutoFrameBufferUpdate to 1x1 and pause FramebufferUpdateRequests until
         // the new 0x451 layout arrives, preventing ScreensharingAgent shrink-race crashes.

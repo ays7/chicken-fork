@@ -22,6 +22,7 @@
 #import "rfbproto.h"
 
 @class ARDDisplayLayout;
+@class ARDMediaSession;
 @class ARDRecordLayer;
 @class ARDSessionSelectOffer;
 @class ByteBlockReader;
@@ -114,10 +115,18 @@
     NSData          *_ardLoginKey;
     ARDRecordLayer  *_ardRecordLayer;
     ARDDisplayLayout *_ardDisplayLayout;
+    ARDMediaSession *_ardMediaSession;
     rfbPixelFormat  _initialPixelFormat;
     BOOL            _serverSupportsEncryption;
     BOOL            _serverSupportsVirtualDisplay;
+    BOOL            _serverSupportsMediaStream;
     BOOL            _virtualDisplayDesired;
+    BOOL            _highPerformanceMode;
+    BOOL            _highPerformanceNeedsInitialResize;
+    BOOL            _hasPendingMediaPorts;
+    uint16_t        _pendingAudioPort;
+    uint16_t        _pendingVideoPort;
+    BOOL            _mediaOfferInFlight;
     BOOL            _virtualDisplayOpening;
     BOOL            _virtualDisplayActive;
     BOOL            _awaitingAppleRekey;
@@ -210,10 +219,15 @@
 - (void)setArdLoginKey:(NSData *)loginKey;
 - (BOOL)serverSupportsVirtualDisplay;
 - (BOOL)isVirtualDisplayActive;
+- (BOOL)wantsAppleMediaStream;
+- (BOOL)isHighPerformanceActive;
+- (BOOL)isRemoteAudioMuted;
+- (void)setRemoteAudioMuted:(BOOL)muted;
 - (BOOL)inputGatedForVirtualDisplayDecision;
 - (void)setInputGatedForVirtualDisplayDecision:(BOOL)gated;
 - (void)handleAppleRekeyData:(NSData *)rekeyData;
 - (void)handleAppleDisplayLayout:(ARDDisplayLayout *)layout;
+- (void)handleAppleMediaStreamData:(NSData *)mediaData;
 - (void)handleAppleMiscStatus:(uint16_t)command;
 - (void)promptForSessionSelectWithOffer:(ARDSessionSelectOffer *)offer
                      previouslyDeclined:(BOOL)declined

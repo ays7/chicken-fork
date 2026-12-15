@@ -242,6 +242,10 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 		{
 			[cmdlineServer setArdDisplayMode:ARDDisplayModeVirtual];
 		}
+		else if ([arg isEqualToString:@"--HighPerformance"])
+		{
+			[cmdlineServer setArdDisplayMode:ARDDisplayModeHighPerformance];
+		}
 		else if ([arg isEqualToString:@"--Username"])
 		{
 			if (i + 1 >= argCount) [self cmdlineUsage];
@@ -363,8 +367,8 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
             if (savedServ && [cmdlineServer useRetina]) {
                 [savedServ setUseRetina:YES];
             }
-            if (savedServ && [cmdlineServer ardDisplayMode] == ARDDisplayModeVirtual && [savedServ respondsToSelector:@selector(setArdDisplayMode:)]) {
-                [savedServ setArdDisplayMode:ARDDisplayModeVirtual];
+            if (savedServ && [cmdlineServer ardDisplayMode] != ARDDisplayModePhysical && [savedServ respondsToSelector:@selector(setArdDisplayMode:)]) {
+                [savedServ setArdDisplayMode:[cmdlineServer ardDisplayMode]];
             }
             CommandLineConnection   *conn;
 
@@ -425,6 +429,7 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
     fprintf(stderr, "options:\n\n");
     fprintf(stderr, "--ARD\n");
     fprintf(stderr, "--VirtualDisplay\n");
+    fprintf(stderr, "--HighPerformance\n");
     fprintf(stderr, "--RDP\n");
     fprintf(stderr, "--VNC\n");
     fprintf(stderr, "--Username <username>\n");

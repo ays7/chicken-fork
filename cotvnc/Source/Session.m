@@ -758,6 +758,13 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
             [(NSMenuItem *)item setState:(_scaleMode == SessionScaleModeNativePixels) ? NSControlStateValueOn : NSControlStateValueOff];
         }
         return [self _supportsScalingModes];
+    } else if (action == @selector(toggleArdRemoteAudioMute:)) {
+        BOOL active = [self isArdHighPerformanceActive];
+        if ([(id)item isKindOfClass:[NSMenuItem class]]) {
+            BOOL muted = active && [connection isKindOfClass:[RFBConnection class]] && [(RFBConnection *)connection isRemoteAudioMuted];
+            [(NSMenuItem *)item setState:muted ? NSControlStateValueOn : NSControlStateValueOff];
+        }
+        return active;
     } else if (action == @selector(paste:)) {
         return ![self viewOnly] && connection != nil;
     } else {
@@ -851,14 +858,38 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     return [(RFBConnection *)connection isVirtualDisplayActive];
 }
 
+- (BOOL)isArdHighPerformanceActive
+{
+    if (![connection isKindOfClass:[RFBConnection class]]) {
+        return NO;
+    }
+    return [(RFBConnection *)connection isHighPerformanceActive];
+}
+
+- (IBAction)toggleArdRemoteAudioMute:(id)sender
+{
+    if (![connection isKindOfClass:[RFBConnection class]]) {
+        return;
+    }
+    RFBConnection *rfb = (RFBConnection *)connection;
+    [rfb setRemoteAudioMuted:![rfb isRemoteAudioMuted]];
+}
+
 - (void)_syncVirtualDisplayWindowChrome
 {
     if (!window) {
         return;
     }
     BOOL active = [self isArdVirtualDisplayActive];
+    BOOL hpActive = [self isArdHighPerformanceActive];
     if (@available(macOS 11.0, *)) {
-        [window setSubtitle:active ? NSLocalizedString(@"ArdVirtualDisplaySubtitle", nil) : @""];
+        if (hpActive) {
+            [window setSubtitle:NSLocalizedString(@"ArdHighPerformanceSubtitle", nil)];
+        } else if (active) {
+            [window setSubtitle:NSLocalizedString(@"ArdVirtualDisplaySubtitle", nil)];
+        } else {
+            [window setSubtitle:@""];
+        }
     }
     if (active) {
         if (_scaleTitlebarAccessory != nil) {

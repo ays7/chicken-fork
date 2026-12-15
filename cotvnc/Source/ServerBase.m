@@ -495,7 +495,7 @@
 
 - (void)setArdDisplayMode:(int)displayMode
 {
-    if (displayMode < ARDDisplayModePhysical || displayMode > ARDDisplayModeVirtual) {
+    if (displayMode < ARDDisplayModePhysical || displayMode > ARDDisplayModeHighPerformance) {
         _ardDisplayMode = ARDDisplayModePhysical;
     } else {
         _ardDisplayMode = displayMode;

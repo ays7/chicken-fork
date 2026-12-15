@@ -316,7 +316,17 @@ static NSString *const kRFBMetalShaderSource = @
         return nil;
     }
 
+    CVMetalTextureCacheCreate(kCFAllocatorDefault, NULL, _device, NULL, &_cvTextureCache);
+
     return self;
+}
+
+- (void)dealloc
+{
+    if (_cvTextureCache) {
+        CFRelease(_cvTextureCache);
+        _cvTextureCache = NULL;
+    }
 }
 
 @end
@@ -550,6 +560,109 @@ static NSString *const kRFBMetalShaderSource = @
     [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
     [encoder endEncoding];
 
+    [commandBuffer presentDrawable:drawable];
+    [commandBuffer commit];
+    return YES;
+}
+
++ (BOOL)renderPixelBuffer:(CVPixelBufferRef)pixelBuffer
+                  inLayer:(CAMetalLayer *)metalLayer
+               viewBounds:(NSRect)bounds
+             displayScale:(CGFloat)displayScale
+                     tint:(nullable NSColor *)tint
+{
+    RFBMetalContext *ctx = [RFBMetalContext sharedContext];
+    if (!ctx || !pixelBuffer || !metalLayer || !ctx.cvTextureCache)
+        return NO;
+
+    size_t pxW = CVPixelBufferGetWidth(pixelBuffer);
+    size_t pxH = CVPixelBufferGetHeight(pixelBuffer);
+    if (pxW == 0 || pxH == 0)
+        return NO;
+
+    CVMetalTextureRef cvTex = NULL;
+    CVReturn cvRes = CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault,
+                                                               ctx.cvTextureCache,
+                                                               pixelBuffer,
+                                                               NULL,
+                                                               MTLPixelFormatBGRA8Unorm,
+                                                               pxW,
+                                                               pxH,
+                                                               0,
+                                                               &cvTex);
+    if (cvRes != kCVReturnSuccess || !cvTex)
+        return NO;
+
+    id<MTLTexture> texture = CVMetalTextureGetTexture(cvTex);
+    if (!texture) {
+        CFRelease(cvTex);
+        return NO;
+    }
+
+    id<CAMetalDrawable> drawable = [metalLayer nextDrawable];
+    if (!drawable) {
+        CFRelease(cvTex);
+        return NO;
+    }
+
+    id<MTLCommandBuffer> commandBuffer = [ctx.commandQueue commandBuffer];
+    if (!commandBuffer) {
+        CFRelease(cvTex);
+        return NO;
+    }
+
+    float texW = (float)pxW;
+    float texH = (float)pxH;
+    CGFloat effectiveScale = displayScale > 0.0 ? displayScale : 1.0;
+    float srcW = (float)(bounds.size.width * effectiveScale);
+    float srcH = (float)(bounds.size.height * effectiveScale);
+    float drawW = (float)drawable.texture.width;
+    float drawH = (float)drawable.texture.height;
+    float tppX = (drawW > 0.0f) ? (srcW / drawW) : 1.0f;
+    float tppY = (drawH > 0.0f) ? (srcH / drawH) : 1.0f;
+
+    MTLRenderPassDescriptor *passDesc = [MTLRenderPassDescriptor renderPassDescriptor];
+    passDesc.colorAttachments[0].texture = drawable.texture;
+    passDesc.colorAttachments[0].loadAction = MTLLoadActionClear;
+    passDesc.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 1.0);
+    passDesc.colorAttachments[0].storeAction = MTLStoreActionStore;
+
+    id<MTLRenderCommandEncoder> encoder = [commandBuffer renderCommandEncoderWithDescriptor:passDesc];
+    if (!encoder) {
+        CFRelease(cvTex);
+        return NO;
+    }
+
+    RFBUniforms uniforms;
+    uniforms.uvOrigin = simd_make_float2(0.0f, 0.0f);
+    uniforms.uvSize = simd_make_float2(srcW / texW, srcH / texH);
+    uniforms.textureSize = simd_make_float2(texW, texH);
+    uniforms.texelsPerPixel = simd_make_float2(tppX, tppY);
+    uniforms.pixelFormat = (uint32_t)FrameBufferMetalPixelFormatBGRX8888;
+    uniforms.mipLevelCount = 1;
+    uniforms._padding0 = 0;
+    uniforms._padding1 = 0;
+
+    if (tint && [tint alphaComponent] > 0.0) {
+        NSColor *srgbTint = [tint colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+        uniforms.tintColor = srgbTint
+            ? simd_make_float4((float)[srgbTint redComponent], (float)[srgbTint greenComponent], (float)[srgbTint blueComponent], (float)[srgbTint alphaComponent])
+            : simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+    } else {
+        uniforms.tintColor = simd_make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+
+    [encoder setRenderPipelineState:ctx.floatPipelineState];
+    [encoder setVertexBytes:&uniforms length:sizeof(uniforms) atIndex:0];
+    [encoder setFragmentBytes:&uniforms length:sizeof(uniforms) atIndex:0];
+    [encoder setFragmentTexture:texture atIndex:0];
+    [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+    [encoder endEncoding];
+
+    [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> cb) {
+        (void)cb;
+        CFRelease(cvTex);
+    }];
     [commandBuffer presentDrawable:drawable];
     [commandBuffer commit];
     return YES;

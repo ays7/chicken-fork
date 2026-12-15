@@ -101,11 +101,20 @@ static const uint32_t kARDMaxCursorImagePayload = (1u << 20); // 1 MiB
         [updater didRect:self];
         return;
     }
-    SEL action = (_appleEncoding == rfbEncodingAppleDisplayLayout)
-        ? @selector(_gotDisplayLayoutBody:)
-        : @selector(_gotSkippedBody:);
+    SEL action = @selector(_gotSkippedBody:);
+    if (_appleEncoding == rfbEncodingAppleDisplayLayout) {
+        action = @selector(_gotDisplayLayoutBody:);
+    } else if (_appleEncoding == rfbEncodingAppleMediaStream) {
+        action = @selector(_gotMediaStreamBody:);
+    }
     ByteBlockReader *r = [[ByteBlockReader alloc] initTarget:self action:action size:len];
     [connection setReader:r];
+}
+
+- (void)_gotMediaStreamBody:(NSData *)body
+{
+    [connection handleAppleMediaStreamData:body];
+    [updater didRect:self];
 }
 
 - (void)_gotDisplayLayoutBody:(NSData *)body

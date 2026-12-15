@@ -104,6 +104,41 @@
         }
       }
     },
+    "ArdHighPerformanceSubtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High Performance"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haute performance"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alte prestazioni"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高パフォーマンス"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Висока продуктивність"
+          }
+        }
+      }
+    },
     "ArdSessionSelectAnotherUser": {
       "extractionState": "manual",
       "localizations": {
@@ -701,31 +736,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Physical Display shares the Mac's attached monitors. Virtual Display creates a dynamically resizable virtual screen and takes the Mac's physical displays offline while connected (requires an Apple Silicon Mac with macOS 14+, no Remote Management required)."
+            "value": "Physical Display shares attached monitors. Virtual Display creates a dynamically resizable virtual screen over TCP. High Performance streams 60 fps HEVC video and AAC-ELD audio over UDP (requires an Apple Silicon Mac with macOS 14+; automatically falls back to Virtual Display over SSH tunnels)."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Écran physique partage les moniteurs connectés au Mac. Écran virtuel crée un écran virtuel redimensionnable dynamiquement et désactive les écrans physiques du Mac pendant la session (nécessite un Mac Apple Silicon sous macOS 14+, sans gestion à distance)."
+            "value": "Écran physique partage les moniteurs connectés. Écran virtuel crée un écran virtuel redimensionnable sur TCP. Haute performance diffuse la vidéo HEVC 60 ips et l'audio AAC-ELD en UDP (nécessite un Mac Apple Silicon sous macOS 14+ ; bascule automatiquement en Écran virtuel via tunnel SSH)."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schermo fisico condivide i monitor collegati al Mac. Schermo virtuale crea uno schermo virtuale ridimensionabile dinamicamente e disattiva gli schermi fisici del Mac durante la connessione (richiede un Mac Apple Silicon con macOS 14+, senza gestione remota)."
+            "value": "Schermo fisico condivide i monitor collegati. Schermo virtuale crea uno schermo virtuale ridimensionabile su TCP. Alte prestazioni trasmette video HEVC a 60 fps e audio AAC-ELD su UDP (richiede un Mac Apple Silicon con macOS 14+; passa automaticamente a Schermo virtuale su tunnel SSH)."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "「物理ディスプレイ」は Mac に接続されたモニターを共有します。「仮想ディスプレイ」はウィンドウサイズに合わせて動的にリサイズされる仮想画面を作成し、接続中は Mac の物理ディスプレイをオフラインにします（macOS 14 以降搭載の Apple シリコン Mac が必要、リモートマネジメント不要）。"
+            "value": "「物理ディスプレイ」は接続モニターを共有します。「仮想ディスプレイ」は TCP で動的リサイズ可能な仮想画面を作成します。「高パフォーマンス」は UDP で 60 fps の HEVC 映像と AAC-ELD 音声を配信します（macOS 14+ 搭載の Apple シリコン Mac が必要、SSH トンネル時は自動的に仮想ディスプレイにフォールバック）。"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Фізичний дисплей показує підключені монітори Mac. Віртуальний дисплей створює екран із динамічною зміною розміру та вимикає фізичні дисплеї Mac на час підключення (потрібен Mac із Apple Silicon і macOS 14+, без віддаленого керування)."
+            "value": "Фізичний дисплей показує підключені монітори. Віртуальний дисплей створює екран із динамічним розміром через TCP. Висока продуктивність передає відео HEVC 60 к/с та звук AAC-ELD через UDP (потрібен Mac із Apple Silicon і macOS 14+; автоматично переходить на Віртуальний дисплей через SSH-тунель)."
           }
         }
       }

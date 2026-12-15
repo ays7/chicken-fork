@@ -104,6 +104,39 @@
     Profile* profile = [connection profile];
     ARDQualityMode ardQuality = [self effectiveArdQualityMode];
     BOOL isApple889 = [connection negotiatedApple889];
+    BOOL wantsMediaStream = isApple889 && [connection wantsAppleMediaStream];
+    if (wantsMediaStream) {
+        CARD32 encList[16];
+        CARD16 count = 0;
+        encList[count++] = rfbEncodingAppleMediaStream;
+        encList[count++] = rfbEncodingRaw;
+        encList[count++] = rfbEncodingAppleCursorPosition;
+        encList[count++] = rfbEncodingAppleDisplayInfo;
+        encList[count++] = rfbEncodingAppleRekey;
+        encList[count++] = rfbEncodingAppleDisplayLayout;
+        encList[count++] = rfbEncodingAppleVendorKeysyms;
+        encList[count++] = rfbEncodingAppleKeyboardSource;
+        encList[count++] = rfbEncodingDesktopSize;
+        encList[count++] = rfbEncodingLastRect;
+        encList[count++] = rfbEncodingZRLE;
+        if (![connection viewOnly]) {
+            encList[count++] = rfbEncodingPointerPos;
+            encList[count++] = rfbEncodingRichCursor;
+        }
+
+        rfbSetEncodingsMsg msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.type = rfbSetEncodings;
+        msg.nEncodings = htons(count);
+        DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBProtocol setEncodings (High Performance): sending %d encodings (0x3f2 first)...",
+                      connection, [connection fileDescriptor], count);
+        [connection writeBufferedBytes:(unsigned char *)&msg length:sizeof(msg)];
+        for (CARD16 i = 0; i < count; i++) {
+            CARD32 enc = htonl(encList[i]);
+            [connection writeBufferedBytes:(unsigned char *)&enc length:sizeof(CARD32)];
+        }
+        return;
+    }
     if (ardQuality != ARDQualityModeProfile) {
         CARD32 encList[32];
         CARD16 count = 0;

@@ -56,7 +56,7 @@
         NSNumber *legacyCurtainObj = [dict objectForKey:@"ardCurtainEnabled"];
         if (displayModeObj != nil) {
             int dMode = [displayModeObj intValue];
-            _ardDisplayMode = (dMode >= ARDDisplayModePhysical && dMode <= ARDDisplayModeVirtual) ? dMode : ARDDisplayModePhysical;
+            _ardDisplayMode = (dMode >= ARDDisplayModePhysical && dMode <= ARDDisplayModeHighPerformance) ? dMode : ARDDisplayModePhysical;
         } else if ([legacyCurtainObj boolValue]) {
             // Migrate legacy saved ARD Curtain Mode preference to Virtual Display.
             _ardDisplayMode = ARDDisplayModeVirtual;

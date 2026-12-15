@@ -139,9 +139,11 @@ ConnectionWaiterDelegate>
 - (IBAction)setScaleFitToWindow:(id)sender;
 - (IBAction)setScaleActualSize:(id)sender;
 - (IBAction)setScaleNativePixels:(id)sender;
+- (IBAction)toggleArdRemoteAudioMute:(id)sender;
 
 - (BOOL)isArdSession;
 - (BOOL)isArdVirtualDisplayActive;
+- (BOOL)isArdHighPerformanceActive;
 - (void)ardVirtualDisplayStateDidChange;
 - (void)presentVirtualDisplayUnavailablePrompt;
 - (void)presentSessionSelectPromptForConsoleUser:(NSString *)consoleUser

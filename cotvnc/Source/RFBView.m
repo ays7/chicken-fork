@@ -216,6 +216,10 @@ typedef int NSInteger;
 
 - (void)dealloc
 {
+    if (_videoPixelBuffer) {
+        CVPixelBufferRelease(_videoPixelBuffer);
+        _videoPixelBuffer = NULL;
+    }
     if (_cursorTrackingArea)
     {
         [self removeTrackingArea:_cursorTrackingArea];
@@ -425,12 +429,54 @@ typedef int NSInteger;
     [super displayIfNeededIgnoringOpacity];
 }
 
+- (void)presentVideoPixelBuffer:(CVPixelBufferRef)pixelBuffer
+{
+    if (!pixelBuffer) {
+        return;
+    }
+    CVPixelBufferRetain(pixelBuffer);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_videoPixelBuffer) {
+            CVPixelBufferRelease(self->_videoPixelBuffer);
+        }
+        self->_videoPixelBuffer = pixelBuffer;
+        if (self->_useMetal) {
+            [[self layer] setNeedsDisplay];
+        } else {
+            [self setNeedsDisplay:YES];
+        }
+    });
+}
+
+- (void)clearVideoPixelBuffer
+{
+    if (_videoPixelBuffer) {
+        CVPixelBufferRelease(_videoPixelBuffer);
+        _videoPixelBuffer = NULL;
+    }
+    if (_useMetal) {
+        [[self layer] setNeedsDisplay];
+    } else {
+        [self setNeedsDisplay:YES];
+    }
+}
+
 - (void)displayLayer:(CALayer *)layer
 {
-    if (!_useMetal || !fbuf || ![layer isKindOfClass:[CAMetalLayer class]])
+    if (!_useMetal || ![layer isKindOfClass:[CAMetalLayer class]])
         return;
 
     [self _updateMetalDrawableSize];
+    if (_videoPixelBuffer) {
+        [RFBMetalRenderer renderPixelBuffer:_videoPixelBuffer
+                                    inLayer:(CAMetalLayer *)layer
+                                 viewBounds:[self bounds]
+                               displayScale:[self _effectiveDisplayScale]
+                                       tint:(drawTint ? tint : nil)];
+        return;
+    }
+    if (!fbuf)
+        return;
     [RFBMetalRenderer renderFrameBuffer:fbuf
                                 inLayer:(CAMetalLayer *)layer
                              viewBounds:[self bounds]
