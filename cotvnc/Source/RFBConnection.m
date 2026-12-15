@@ -412,7 +412,7 @@
 
     rfbProtocol = [[RFBProtocol alloc] initWithConnection:self
                                                serverInfo:info
-                                        deferInitialSetup:_serverSupportsEncryption];
+                                        deferInitialSetup:(_serverSupportsEncryption || _highPerformanceMode)];
 
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBConnection start: Display size (%d x %d)", self, [self fileDescriptor], (int)[info size].width, (int)[info size].height);
     [self sizeDisplay:[info size] withPixelFormat:[info pixelFormatData]];
@@ -450,6 +450,9 @@
         }
 
         [self writeBuffer];
+        if (_highPerformanceMode) {
+            [rfbProtocol setPixelFormat:&_initialPixelFormat];
+        }
         [self _completeApplePostEncryptionSetup];
         return;
     }
@@ -467,6 +470,24 @@
     if (_virtualDisplayDesired && _serverSupportsVirtualDisplay) {
         _virtualDisplayOpening = YES;
         _awaitingVirtualDisplayLayout = YES;
+        if (_highPerformanceMode) {
+            NSWindow *win = [session window];
+            CGFloat localScale = win ? [win backingScaleFactor] : 2.0;
+            if (localScale < 1.0) localScale = 1.0;
+            NSSize targetPt = win ? [[win contentView] frame].size : NSMakeSize(1920.0, 1080.0);
+            BOOL align16 = ([self _effectiveBandwidthProfile] == ARDMediaBandwidthProfileConstrained);
+            ARDVirtualDisplayMode mode = (targetPt.width >= 100.0 && targetPt.height >= 100.0)
+                ? [ARDDisplayConfiguration modeFittingPointSize:targetPt backingScale:localScale refreshRate:60.0 alignTo16Points:align16]
+                : [ARDDisplayConfiguration openingMode];
+            NSData *cfg = [ARDDisplayConfiguration setDisplayConfigurationMessageForMode:mode dynamic:YES];
+            DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] High Performance: sending SetDisplayConfiguration (%ux%u pt, %ux%u px, dynamic=YES) before SetEncodings (0x3f2)...",
+                          self, [self fileDescriptor], mode.pointWidth, mode.pointHeight, mode.pixelWidth, mode.pixelHeight);
+            _highPerformanceNeedsInitialResize = NO;
+            [self writeBufferedBytes:(unsigned char *)[cfg bytes] length:(unsigned int)[cfg length]];
+            [rfbProtocol setEncodings];
+            [self writeBuffer];
+            return;
+        }
         ARDVirtualDisplayMode opening = [ARDDisplayConfiguration openingMode];
         NSData *cfg = [ARDDisplayConfiguration setDisplayConfigurationMessageForMode:opening dynamic:NO];
         DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Requesting canonical ARD Virtual Display (%ux%u @2x)...",
@@ -1242,8 +1263,14 @@ static NSData *compressZlib(NSData *uncompressedData) {
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] ARD Record Layer ACTIVE (gen=%u). Sending encrypted setup...",
                   self, [self fileDescriptor], [_ardRecordLayer generation]);
 
-    [rfbProtocol sendInitialSetupWithPixelFormat:&_initialPixelFormat];
-    [self _completeApplePostEncryptionSetup];
+    if (_highPerformanceMode) {
+        // High Performance requires SetDisplayConfiguration (dynamic=YES) BEFORE SetEncodings (0x3f2 first).
+        [rfbProtocol setPixelFormat:&_initialPixelFormat];
+        [self _completeApplePostEncryptionSetup];
+    } else {
+        [rfbProtocol sendInitialSetupWithPixelFormat:&_initialPixelFormat];
+        [self _completeApplePostEncryptionSetup];
+    }
 }
 
 - (void)handleAppleDisplayLayout:(ARDDisplayLayout *)layout
@@ -1482,6 +1509,8 @@ static NSData *compressZlib(NSData *uncompressedData) {
     _highPerformanceNeedsInitialResize = NO;
     _hasPendingMediaPorts = NO;
     _mediaOfferInFlight = NO;
+    _awaitingVirtualDisplayLayout = NO;
+    _appleAutoUpdateArmed = NO;
     [_ardMediaSession stop];
     _ardMediaSession = nil;
     [rfbView clearVideoPixelBuffer];
@@ -1496,6 +1525,16 @@ static NSData *compressZlib(NSData *uncompressedData) {
     NSSize fbSize = [frameBuffer size];
     [self requestUpdate:NSMakeRect(0, 0, fbSize.width, fbSize.height) incremental:NO];
     [self _sendAppleAutoFramebufferUpdateForSize:fbSize];
+
+    __weak RFBConnection *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(350 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+        RFBConnection *strongSelf = weakSelf;
+        if (!strongSelf || strongSelf->_highPerformanceMode || strongSelf->_awaitingVirtualDisplayLayout) return;
+        NSSize curSize = [strongSelf->frameBuffer size];
+        if (curSize.width > 0 && curSize.height > 0) {
+            [strongSelf requestUpdate:NSMakeRect(0, 0, curSize.width, curSize.height) incremental:NO];
+        }
+    });
 }
 
 - (void)handleAppleMiscStatus:(uint16_t)command

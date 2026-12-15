@@ -391,7 +391,7 @@ static NSData *ARDRTCPRCTL(uint32_t viewerSSRC, uint32_t newestTimestamp, double
         ARDMediaOffer *offer = [[ARDMediaOffer alloc] init];
         offer.sessionID = self->_sessionID;
         offer.bandwidthProfile = profile;
-        offer.flags = ARDMediaOfferFlagSixtyFPS;
+        offer.flags = ARDMediaOfferFlagSixtyFPS | ARDMediaOfferFlagOmitCursor;
         offer.audioSSRC = self->_audioViewerSSRC;
         offer.audioKeys = audioKeys;
         offer.videoSSRC = self->_videoViewerSSRC;

@@ -109,7 +109,6 @@
         CARD32 encList[16];
         CARD16 count = 0;
         encList[count++] = rfbEncodingAppleMediaStream;
-        encList[count++] = rfbEncodingRaw;
         encList[count++] = rfbEncodingAppleCursorPosition;
         encList[count++] = rfbEncodingAppleDisplayInfo;
         encList[count++] = rfbEncodingAppleRekey;
