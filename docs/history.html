@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Chicken Fork Version History: release changelogs for 2027.1.0, 2026.12.1, 2026.12, 2026.11, 2026.9, 2026.6, and complete 2002-2011 legacy archive." />
+  <meta name="description" content="Chicken Fork Version History: release changelogs for 2027.1.1, 2027.1.0, 2026.12.1, 2026.12, 2026.11, 2026.9, 2026.6, and complete 2002-2011 legacy archive." />
   <link rel="canonical" href="https://ays7.github.io/chicken-fork/history.html" />
   <meta property="og:title" content="Chicken Fork &mdash; History" />
   <meta property="og:url" content="https://ays7.github.io/chicken-fork/history.html" />
@@ -33,7 +33,7 @@
           <svg class="github-icon" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
           <span>GitHub</span>
         </a>
-        <a href="https://github.com/ays7/chicken-fork/releases" target="_blank" rel="noopener noreferrer" class="version-pill" title="View releases on GitHub">v2027.1.0</a>
+        <a href="https://github.com/ays7/chicken-fork/releases" target="_blank" rel="noopener noreferrer" class="version-pill" title="View releases on GitHub">v2027.1.1</a>
       </div>
     </div>
 
@@ -92,8 +92,23 @@
 
     <div class="release-card">
       <div class="release-header">
+        <h3 class="release-title">Version 2027.1.1</h3>
+        <span class="release-date">December 15, 2026 &bull; Latest Release</span>
+      </div>
+      <ul class="release-features">
+        <li><strong>ARD High Performance Mode (Apple Silicon, macOS 14+)</strong>: Added native 60 fps hardware-accelerated HEVC 4:4:4 streaming (with H.264 fallback), zero-copy Metal presentation, and stereo AAC-ELD remote audio over encrypted UDP (SRTP) with a <strong>Connection &rarr; Mute Remote Audio</strong> toggle and automatic TCP Virtual Display fallback over SSH tunnels or blocked UDP paths.</li>
+        <li><strong>ARD Virtual Display Mode &amp; Always-On Encryption</strong>: Create a private, dynamically resizable virtual display on Apple Silicon Macs running macOS 14+ using standard Screen Sharing (no Remote Management required), secured by Apple&rsquo;s modern AES-128 encrypted record layer with SHA-1 integrity protection.</li>
+        <li><strong>Multi-User Session Select</strong>: When another user is logged in at the remote Mac&rsquo;s console, choose between logging in to a private off-console virtual session or requesting permission to share the console display.</li>
+        <li><strong>Retina-Aware Fit / 1:1 / Pixels Scaling &amp; Lanczos-2 Filtering</strong>: Open ARD and fixed-resolution VNC sessions at logical 1:1 when they fit on screen (otherwise Fit), with titlebar and menu switching between <strong>Fit</strong>, <strong>1:1</strong>, and <strong>Pixels</strong> backed by linear-light Lanczos-2 Metal GPU filtering.</li>
+        <li><strong>Dynamic Quality &amp; High Performance Bitrate Presets</strong>: Added a unified <strong>Protocol</strong> pop-up (<strong>ARD</strong>, <strong>RDP</strong>, <strong>VNC</strong>) and per-server <strong>Quality</strong> selector beneath <strong>Display</strong> that switches between RFB encoding presets and High Performance max-bitrate presets (<strong>Auto (up to 60 Mbps)</strong>, <strong>High (40 Mbps)</strong>, <strong>Balanced (20 Mbps)</strong>, <strong>Constrained (6 Mbps)</strong>), plus localized hover tooltips.</li>
+        <li><strong>RDP, Session Bar &amp; Engine Improvements</strong>: Prevented unwanted RDP auto-reconnect after deliberate Windows Sign Out, fixed RDP Command/Meta modifier mapping and Default Profile selection, synchronized the Touch Bar and Full-Screen Session Bar with server edits, improved Bonjour ARD discovery, and upgraded bundled universal <code>libjpeg-turbo</code> to 3.2.1.</li>
+      </ul>
+    </div>
+
+    <div class="release-card">
+      <div class="release-header">
         <h3 class="release-title">Version 2027.1.0</h3>
-        <span class="release-date">December 12, 2026 &bull; Latest Release</span>
+        <span class="release-date">December 12, 2026</span>
       </div>
       <ul class="release-features">
         <li><strong>Full-Screen Session Bar HUD</strong>: Added an optional, collapsible floating bar in native macOS full-screen mode with four-edge docking (top, bottom, left, right), per-display placement on every active full-screen monitor (including spanned multi-monitor RDP), notch safe-area awareness, a new <strong>Full Screen</strong> preferences tab, and ad-hoc session support on the Touch Bar.</li>
