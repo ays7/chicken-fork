@@ -869,6 +869,11 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
             _scaleTitlebarAccessory = nil;
             _scaleSegmentedControl = nil;
         }
+        [window setContentResizeIncrements:NSMakeSize(1.0, 1.0)];
+        CGFloat remoteScale = [connection isKindOfClass:[RFBConnection class]]
+            ? [(RFBConnection *)connection remoteBackingScale] : 1.0;
+        if (remoteScale < 1.0) remoteScale = 1.0;
+        [rfbView setDisplayScale:remoteScale];
         [scrollView setHasHorizontalScroller:NO];
         [scrollView setHasVerticalScroller:NO];
     }
@@ -2014,10 +2019,24 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
     if ([connection serverSupportsSetDesktopSize] && ![self viewOnly]) {
         CGFloat fbScale = [rfbView displayScale];
+        if ([self isArdVirtualDisplayActive] && [connection isKindOfClass:[RFBConnection class]]) {
+            CGFloat remoteScale = [(RFBConnection *)connection remoteBackingScale];
+            if (remoteScale >= 1.0) {
+                fbScale = remoteScale;
+                [rfbView setDisplayScale:fbScale];
+            }
+        }
         if (fbScale <= 0.0) fbScale = 1.0;
         NSSize viewSize = NSMakeSize(size.width / fbScale, size.height / fbScale);
         _maxSize = viewSize;
         [rfbView setFrame:NSMakeRect(0, 0, viewSize.width, viewSize.height)];
+
+        if ([self isArdVirtualDisplayActive]) {
+            [scrollView setHasHorizontalScroller:NO];
+            [scrollView setHasVerticalScroller:NO];
+            [rfbView setNeedsDisplay:YES];
+            return;
+        }
 
         if ([connection isKindOfClass:[RFBConnection class]]) {
             // For VNC, never bounce writeSetDesktopSize: back in response to a
@@ -2381,7 +2400,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
         [scrollView setHasHorizontalScroller:NO];
         [scrollView setHasVerticalScroller:NO];
         // If not dragging live (e.g. zoom/maximize button or setupWindow), update the server immediately
-        if (![window inLiveResize] && !_enteringInitialFullscreen) {
+        if (![window inLiveResize] && !_enteringInitialFullscreen && !_inFullScreenTransition) {
             if ([self isInMultiMonitorFullScreen]) {
                 [connection writeSetDesktopSize:[self multiMonitorBoundingBoxSize]];
             } else {
@@ -2440,6 +2459,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
 - (void)windowWillEnterFullScreen:(NSNotification *)aNotification
 {
+    _inFullScreenTransition = YES;
     if (window) {
         [window setContentResizeIncrements:NSMakeSize(1.0, 1.0)];
     }
@@ -2448,6 +2468,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 - (void)windowDidEnterFullScreen:(NSNotification *)aNotification
 {
     _enteringInitialFullscreen = NO;
+    _inFullScreenTransition = NO;
     if ([self useAllScreensActive]) {
         [self showCompanionWindows];
         if (!_fullScreenBarController) {
@@ -2475,12 +2496,14 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
 - (void)windowWillExitFullScreen:(NSNotification *)aNotification
 {
+    _inFullScreenTransition = YES;
     [self _detachAllFullScreenBars];
 }
 
 - (void)windowDidExitFullScreen:(NSNotification *)aNotification
 {
     _enteringInitialFullscreen = NO;
+    _inFullScreenTransition = NO;
     [self _detachAllFullScreenBars];
     [self hideCompanionWindows];
     [self _updateWindowAspectRatioConstraint];
@@ -2501,6 +2524,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 - (void)windowDidFailToEnterFullScreen:(NSWindow *)aWindow
 {
     _enteringInitialFullscreen = NO;
+    _inFullScreenTransition = NO;
     [self _detachAllFullScreenBars];
     [self hideCompanionWindows];
     [self _updateWindowAspectRatioConstraint];

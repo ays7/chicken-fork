@@ -60,6 +60,7 @@ ConnectionWaiterDelegate>
     BOOL	_hasRestoredFrame;
     BOOL	_hasSetupWindow;
     BOOL	_enteringInitialFullscreen;
+    BOOL	_inFullScreenTransition;
     BOOL	_suppressSetDesktopSizeOnWindowResize;
     SessionScaleMode _scaleMode;
     NSTitlebarAccessoryViewController *_scaleTitlebarAccessory;

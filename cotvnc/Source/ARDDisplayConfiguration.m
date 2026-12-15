@@ -74,14 +74,10 @@ static inline void ARDAppendZeros(NSMutableData *data, NSUInteger count)
     NSInteger wantedH = MAX((NSInteger)llround(pointSize.height), 1);
 
     // macOS refuses 2x modes below ~800x600 points or above 3840x2160 pixels.
-    // If requested 2x point size exceeds 1920x1080 (i.e. > 3840x2160 pixels), serve at 1x
-    // so the user gets their full logical workspace up to 3840x2160.
+    // If requested 2x point size falls outside that range, serve at 1x at the same point size.
     if (scale == 2u) {
-        if (wantedW < (NSInteger)kARDMinPointWidth2x || wantedH < (NSInteger)kARDMinPointHeight2x) {
-            scale = 1u;
-            wantedW *= 2;
-            wantedH *= 2;
-        } else if (wantedW * 2 > (NSInteger)kARDMaxPixelWidth || wantedH * 2 > (NSInteger)kARDMaxPixelHeight) {
+        if (wantedW < (NSInteger)kARDMinPointWidth2x || wantedH < (NSInteger)kARDMinPointHeight2x ||
+            wantedW * 2 > (NSInteger)kARDMaxPixelWidth || wantedH * 2 > (NSInteger)kARDMaxPixelHeight) {
             scale = 1u;
         }
     }

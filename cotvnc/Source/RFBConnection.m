@@ -183,6 +183,8 @@
     _virtualDisplayOpening = NO;
     _awaitingAppleRekey = NO;
     _awaitingVirtualDisplayLayout = NO;
+    _hasPendingVirtualDisplaySize = NO;
+    _appleAutoUpdateArmed = NO;
 
     [self removeMouseMovedTrackingRect];
     [rfbView setDelegate:nil];
@@ -369,6 +371,8 @@
     _virtualDisplayOpening = NO;
     _awaitingAppleRekey = NO;
     _awaitingVirtualDisplayLayout = NO;
+    _hasPendingVirtualDisplaySize = NO;
+    _appleAutoUpdateArmed = NO;
     _inputGatedForVirtualDisplayDecision = NO;
 
     if ([info pixelFormatData]) {
@@ -455,6 +459,7 @@
     uint16_t h = (uint16_t)MIN((NSInteger)fbSize.height, 65535);
     NSData *autoMsg = [ARDDisplayConfiguration autoFramebufferUpdateMessageWithIntervalMicroseconds:0 width:w height:h];
     [self writeBytes:(unsigned char *)[autoMsg bytes] length:(unsigned int)[autoMsg length]];
+    _appleAutoUpdateArmed = YES;
 }
 
 - (void)_sendVirtualDisplaySizeForCurrentWindow
@@ -508,7 +513,7 @@
 }
 
 - (void)frameBufferUpdateComplete {
-	if (! _hasManualFrameBufferUpdates)
+	if (! _hasManualFrameBufferUpdates && !_appleAutoUpdateArmed)
 		[self queueUpdateRequest];
     [self writeBuffer]; // flush buffered mouse movement, if any
     [rfbView displayIfNeededIgnoringOpacity];
@@ -549,6 +554,12 @@
         _receivedExternalResize = YES;
         lastDesktopSizeSent = newSize;
         desktopResizeAttempts = 3;
+    }
+
+    if (NSEqualSizes([frameBuffer size], newSize)) {
+        isReceivingUpdate = NO;
+        [session frameBufferUpdateComplete];
+        return;
     }
 
     [self sizeDisplay:newSize withPixelFormat:[frameBuffer pixelFormat]];
@@ -1228,19 +1239,32 @@ static NSData *compressZlib(NSData *uncompressedData) {
                   layout.isLockScreen ? @"YES" : @"NO",
                   layout.isLoginWindow ? @"YES" : @"NO");
 
-    if (sizeChanged && newSize.width > 0 && newSize.height > 0) {
-        [self sizeDisplay:newSize withPixelFormat:[frameBuffer pixelFormat]];
-        [rfbProtocol setFrameBuffer:frameBuffer];
-        [session resize:newSize];
-    }
-
-    if (_virtualDisplayOpening && layout.isOnVirtualDisplay) {
+    BOOL justActivatedVirtualDisplay = (_virtualDisplayOpening && layout.isOnVirtualDisplay);
+    if (justActivatedVirtualDisplay) {
         _virtualDisplayOpening = NO;
         _virtualDisplayActive = YES;
         _awaitingVirtualDisplayLayout = NO;
         if ([session respondsToSelector:@selector(ardVirtualDisplayStateDidChange)]) {
             [session ardVirtualDisplayStateDidChange];
         }
+    }
+
+    if (sizeChanged && newSize.width > 0 && newSize.height > 0) {
+        if (NSEqualSizes([frameBuffer size], newSize)) {
+        isReceivingUpdate = NO;
+        [session frameBufferUpdateComplete];
+        return;
+    }
+
+    [self sizeDisplay:newSize withPixelFormat:[frameBuffer pixelFormat]];
+        [rfbProtocol setFrameBuffer:frameBuffer];
+        [session resize:newSize];
+    } else if (_virtualDisplayActive && newSize.width > 0 && newSize.height > 0) {
+        // Density may have changed (e.g. 2x -> 1x) even if pixel dimensions didn't.
+        [session resize:newSize];
+    }
+
+    if (justActivatedVirtualDisplay) {
         [self requestUpdate:NSMakeRect(0, 0, newSize.width, newSize.height) incremental:NO];
         [self _sendAppleAutoFramebufferUpdateForSize:newSize];
         // Apply window-matched dynamic resolution now that the canonical virtual display exists.
@@ -1258,13 +1282,26 @@ static NSData *compressZlib(NSData *uncompressedData) {
         [self requestUpdate:NSMakeRect(0, 0, newSize.width, newSize.height) incremental:NO];
     }
     [self _sendAppleAutoFramebufferUpdateForSize:newSize];
+
+    if (_hasPendingVirtualDisplaySize && _virtualDisplayActive) {
+        NSSize queuedSize = _pendingVirtualDisplaySize;
+        _hasPendingVirtualDisplaySize = NO;
+        [self writeSetDesktopSize:queuedSize];
+    }
 }
 
 - (void)handleAppleMiscStatus:(uint16_t)command
 {
-    if (command == ARDMiscStatusHeartbeat) {
-        DiagnosticLog(DiagnosticLogLevelVerbose, @"[Conn %p fd=%d] ARD MiscStatus: heartbeat (4)", self, [self fileDescriptor]);
-        return;
+    switch (command) {
+        case ARDMiscStatusHeartbeat:
+        case ARDMiscStatusPointerHidden:
+        case ARDMiscStatusPointerShown:
+        case 13: // busy cursor start
+        case 14: // busy cursor stop
+            DiagnosticLog(DiagnosticLogLevelVerbose, @"[Conn %p fd=%d] ARD MiscStatus: command=%u", self, [self fileDescriptor], (unsigned)command);
+            return;
+        default:
+            break;
     }
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] ARD MiscStatus: command=%u", self, [self fileDescriptor], (unsigned)command);
     if (command == ARDMiscStatusUserSessionChanged && _virtualDisplayActive) {
@@ -1633,6 +1670,13 @@ static NSData *compressZlib(NSData *uncompressedData) {
         if (!_virtualDisplayActive || [self viewOnly]) {
             return;
         }
+        if (_awaitingVirtualDisplayLayout) {
+            // Keep at most one 0x1d display change in flight at a time; apply the latest size once the layout arrives.
+            _pendingVirtualDisplaySize = size;
+            _hasPendingVirtualDisplaySize = YES;
+            return;
+        }
+
         NSDate *now = [NSDate date];
         if (NSEqualSizes(size, lastDesktopSizeSent) &&
             lastDesktopSizeTime != nil &&
@@ -1644,14 +1688,18 @@ static NSData *compressZlib(NSData *uncompressedData) {
         if (localScale < 1.0) localScale = 1.0;
         ARDVirtualDisplayMode mode = [ARDDisplayConfiguration modeFittingPointSize:size backingScale:localScale];
 
-        // Pause outbound FramebufferUpdateRequests until the new 0x451 layout arrives,
-        // preventing ScreensharingAgent crashes when a pixel read races a display shrink.
+        // Disarm AutoFrameBufferUpdate to 1x1 and pause FramebufferUpdateRequests until
+        // the new 0x451 layout arrives, preventing ScreensharingAgent shrink-race crashes.
         _awaitingVirtualDisplayLayout = YES;
+        _appleAutoUpdateArmed = NO;
+        NSData *disarm = [ARDDisplayConfiguration autoFramebufferUpdateMessageWithIntervalMicroseconds:UINT32_MAX width:1 height:1];
         NSData *cfg = [ARDDisplayConfiguration setDisplayConfigurationMessageForMode:mode dynamic:YES];
         DiagnosticLog(DiagnosticLogLevelBasic,
                       @"[Conn %p fd=%d] Sending ARD SetDisplayConfiguration (0x1d): %ux%u pt (%ux%u px, dynamic=YES)",
                       self, [self fileDescriptor], mode.pointWidth, mode.pointHeight, mode.pixelWidth, mode.pixelHeight);
-        [self writeBytes:(unsigned char *)[cfg bytes] length:(unsigned int)[cfg length]];
+        [self writeBufferedBytes:(unsigned char *)[disarm bytes] length:(unsigned int)[disarm length]];
+        [self writeBufferedBytes:(unsigned char *)[cfg bytes] length:(unsigned int)[cfg length]];
+        [self writeBuffer];
 
         _receivedExternalResize = NO;
         lastDesktopSizeSent = size;

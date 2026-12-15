@@ -122,6 +122,9 @@
     BOOL            _virtualDisplayActive;
     BOOL            _awaitingAppleRekey;
     BOOL            _awaitingVirtualDisplayLayout;
+    BOOL            _hasPendingVirtualDisplaySize;
+    NSSize          _pendingVirtualDisplaySize;
+    BOOL            _appleAutoUpdateArmed;
     BOOL            _inputGatedForVirtualDisplayDecision;
     CGFloat         _remoteBackingScale;
     ClipboardSnapshot *localClipboardSnapshot;

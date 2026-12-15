@@ -288,7 +288,7 @@
 - (void)receiveType:(NSNumber*)type
 {
     unsigned t = [type unsignedIntValue];
-    DiagnosticLogLevel reqLevel = (t == 0) ? DiagnosticLogLevelVerbose : DiagnosticLogLevelBasic;
+    DiagnosticLogLevel reqLevel = (t == 0 || t == rfbAppleMiscStatus) ? DiagnosticLogLevelVerbose : DiagnosticLogLevelBasic;
     if (IsDiagnosticLoggingEnabled(reqLevel)) {
         NSString *typeName = @"Unknown";
         switch (t) {
