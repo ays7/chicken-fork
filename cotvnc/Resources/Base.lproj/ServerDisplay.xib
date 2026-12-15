@@ -241,7 +241,7 @@
                                     </connections>
                                 </popUpButton>
                                 <button toolTip="Keyboard and mouse events will not be sent to the server, you will only be observing." imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="98">
-                                    <rect key="frame" x="138" y="235" width="272" height="18"/>
+                                    <rect key="frame" x="138" y="239" width="272" height="18"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <buttonCell key="cell" type="check" title="View only" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="126">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -252,7 +252,7 @@
                                     </connections>
                                 </button>
                                 <button toolTip="Other clients can connect to the server at the same time as you." imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="26">
-                                    <rect key="frame" x="138" y="214" width="272" height="18"/>
+                                    <rect key="frame" x="138" y="218" width="272" height="18"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <buttonCell key="cell" type="check" title="Allow other clients to connect" imagePosition="leading" alignment="left" inset="2" id="123">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -264,7 +264,7 @@
                                     </connections>
                                 </button>
                                 <button toolTip="Hide your menubar and Dock and use the entire screen." imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="92">
-                                    <rect key="frame" x="138" y="192" width="272" height="18"/>
+                                    <rect key="frame" x="138" y="218" width="272" height="18"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <buttonCell key="cell" type="check" title="Fullscreen display" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="124">
                                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -326,7 +326,7 @@
                                     </connections>
                                 </popUpButton>
                                 <textField focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="ard-disp-lbl-1">
-                                    <rect key="frame" x="4" y="160" width="130" height="17"/>
+                                    <rect key="frame" x="4" y="190" width="130" height="17"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="right" title="Display:" id="ard-disp-lbl-cell-1">
                                         <font key="font" metaFont="system"/>
@@ -335,7 +335,7 @@
                                     </textFieldCell>
                                 </textField>
                                 <popUpButton verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="ard-disp-pop-1">
-                                    <rect key="frame" x="137" y="155" width="274" height="25"/>
+                                    <rect key="frame" x="137" y="185" width="274" height="25"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <popUpButtonCell key="cell" type="push" title="Physical Display" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" selectedItem="ard-disp-phys" id="ard-disp-pop-cell-1">
                                         <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
@@ -353,7 +353,7 @@
                                     </connections>
                                 </popUpButton>
                                 <textField focusRingType="none" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="ard-qual-lbl-1">
-                                    <rect key="frame" x="4" y="242" width="130" height="17"/>
+                                    <rect key="frame" x="4" y="160" width="130" height="17"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="right" title="Quality:" id="ard-qual-lbl-cell-1">
                                         <font key="font" metaFont="system"/>
@@ -362,7 +362,7 @@
                                     </textFieldCell>
                                 </textField>
                                 <popUpButton verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="ard-qual-pop-1">
-                                    <rect key="frame" x="137" y="237" width="274" height="25"/>
+                                    <rect key="frame" x="137" y="155" width="274" height="25"/>
                                     <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                                     <popUpButtonCell key="cell" type="push" title="Use Profile" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" imageScaling="proportionallyDown" inset="2" selectedItem="ard-qual-prof" id="ard-qual-pop-cell-1">
                                         <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>

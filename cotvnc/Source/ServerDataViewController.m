@@ -315,19 +315,20 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     SET_RECT_XWY(password, ctrlX, fieldW, 321);
     SET_POS(passwordLabel, 324);
     SET_RECT_XWY(rememberPwd, ctrlX - 2.0, fieldW + 4.0, 297);
+    [self _syncQualityPopupItemsForProtocol:proto];
     SET_RECT_XWY(profilePopup, ctrlX - 3.0, fieldW + 6.0, 267);
     SET_POS(profileLabel, 274);
-    SET_POS(ardQualityLabel, 242);
-    SET_RECT_XWY(ardQualityPopup, ctrlX - 3.0, fieldW + 6.0, 237);
-    SET_RECT_XWY(viewOnly, ctrlX - 2.0, fieldW + 4.0, 209);
-    SET_RECT_XWY(shared, ctrlX - 2.0, fieldW + 4.0, 188);
-    SET_RECT_XWY(fullscreen, ctrlX - 2.0, fieldW + 4.0, isVNC ? 166 : (isARD ? 188 : 235));
+    SET_RECT_XWY(viewOnly, ctrlX - 2.0, fieldW + 4.0, 239);
+    SET_RECT_XWY(shared, ctrlX - 2.0, fieldW + 4.0, 218);
+    SET_RECT_XWY(fullscreen, ctrlX - 2.0, fieldW + 4.0, isVNC ? 196 : (isARD ? 218 : 235));
     SET_RECT_XWY(useAllScreens, ctrlX + 16.0, fieldW - 14.0, 214);
     SET_RECT_XWY(useRetina, ctrlX - 2.0, fieldW + 4.0, 192);
     SET_POS_XY(rdpScaleLabel, ctrlX + 14.0, 170);
     SET_POS_XY(rdpScalePopup, ctrlX + 94.0, 165);
-    SET_POS(ardDisplayLabel, 160);
-    SET_RECT_XWY(ardDisplayPopup, ctrlX - 3.0, fieldW + 6.0, 155);
+    SET_POS(ardDisplayLabel, 190);
+    SET_RECT_XWY(ardDisplayPopup, ctrlX - 3.0, fieldW + 6.0, 185);
+    SET_POS(ardQualityLabel, isVNC ? 168 : 160);
+    SET_RECT_XWY(ardQualityPopup, ctrlX - 3.0, fieldW + 6.0, isVNC ? 163 : 155);
     SET_RECT_XWY(useSshTunnel, ctrlX - 2.0, fieldW + 4.0, 128);
     SET_RECT_XWY(sshHost, ctrlX, fieldW, 100);
     SET_POS(sshHostLabel, 105);
@@ -345,8 +346,7 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     [username setNextKeyView: password];
     [password setNextKeyView: rememberPwd];
     [rememberPwd setNextKeyView: profilePopup];
-    [profilePopup setNextKeyView: showQuality ? (NSView *)ardQualityPopup : (NSView *)fullscreen];
-    [ardQualityPopup setNextKeyView: viewOnly];
+    [profilePopup setNextKeyView: isRDP ? (NSView *)fullscreen : (NSView *)viewOnly];
     [viewOnly setNextKeyView: isVNC ? shared : fullscreen];
     [shared setNextKeyView: fullscreen];
     if (isRDP) {
@@ -365,12 +365,14 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     } else if (isARD) {
         if (![mServer viewOnly]) {
             [fullscreen setNextKeyView: ardDisplayPopup];
-            [ardDisplayPopup setNextKeyView: useSshTunnel];
+            [ardDisplayPopup setNextKeyView: ardQualityPopup];
         } else {
-            [fullscreen setNextKeyView: useSshTunnel];
+            [fullscreen setNextKeyView: ardQualityPopup];
         }
+        [ardQualityPopup setNextKeyView: useSshTunnel];
     } else {
-        [fullscreen setNextKeyView: useSshTunnel];
+        [fullscreen setNextKeyView: ardQualityPopup];
+        [ardQualityPopup setNextKeyView: useSshTunnel];
     }
     [useSshTunnel setNextKeyView: [useSshTunnel state] ? sshHost : useShortcut];
     [sshHost setNextKeyView: useShortcut];
@@ -471,6 +473,7 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 		if (![ardDisplayPopup selectItemWithTag:[mServer ardDisplayMode]]) {
 			[ardDisplayPopup selectItemWithTag:ARDDisplayModePhysical];
 		}
+		[self _syncQualityPopupItemsForProtocol:proto];
 		if (![ardQualityPopup selectItemWithTag:[mServer ardQualityMode]]) {
 			[ardQualityPopup selectItemWithTag:0];
 		}
@@ -877,12 +880,55 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 	}
 }
 
+- (void)_syncQualityPopupItemsForProtocol:(RemoteProtocol)proto
+{
+	if (!ardQualityPopup) {
+		return;
+	}
+	BOOL useHP = (proto == RemoteProtocolARD &&
+	              mServer != nil &&
+	              ![mServer viewOnly] &&
+	              [mServer ardDisplayMode] == ARDDisplayModeHighPerformance);
+
+	NSInteger selectedTag = mServer ? [mServer ardQualityMode] : [[ardQualityPopup selectedItem] tag];
+	NSMenu *menu = [ardQualityPopup menu];
+	[menu removeAllItems];
+
+	NSArray<NSArray *> *items = useHP
+		? @[
+			@[ @(ARDQualityModeProfile),  NSLocalizedString(@"ARDHPQuality_Auto60", nil) ],
+			@[ @(ARDQualityModeHigh),     NSLocalizedString(@"ARDHPQuality_High40", nil) ],
+			@[ @(ARDQualityModeBalanced), NSLocalizedString(@"ARDHPQuality_Balanced20", nil) ],
+			@[ @(ARDQualityModeFast),     NSLocalizedString(@"ARDHPQuality_Constrained6", nil) ],
+		]
+		: @[
+			@[ @(ARDQualityModeProfile),  NSLocalizedString(@"ARDQuality_Profile", nil) ],
+			@[ @(ARDQualityModeHigh),     NSLocalizedString(@"ARDQuality_High", nil) ],
+			@[ @(ARDQualityModeBalanced), NSLocalizedString(@"ARDQuality_Balanced", nil) ],
+			@[ @(ARDQualityModeFast),     NSLocalizedString(@"ARDQuality_Fast", nil) ],
+		];
+
+	for (NSArray *spec in items) {
+		NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:spec[1] action:nil keyEquivalent:@""];
+		[item setTag:[spec[0] integerValue]];
+		[menu addItem:item];
+	}
+	if (![ardQualityPopup selectItemWithTag:selectedTag]) {
+		[ardQualityPopup selectItemWithTag:ARDQualityModeProfile];
+	}
+
+	NSString *tip = NSLocalizedString(useHP ? @"ConnTip_QualityHP" : @"ConnTip_Quality", nil);
+	[ardQualityPopup setToolTip:tip];
+	[ardQualityLabel setToolTip:tip];
+}
+
 - (IBAction)ardDisplayModeChanged:(id)sender
 {
 	if( nil != mServer )
 	{
 		NSInteger tag = [[sender selectedItem] tag];
 		[mServer setArdDisplayMode:(int)tag];
+		[self _syncQualityPopupItemsForProtocol:[mServer remoteProtocol]];
 	}
 }
 

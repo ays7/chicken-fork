@@ -226,6 +226,7 @@ static NSData *ARDRTCPRCTL(uint32_t viewerSSRC, uint32_t newestTimestamp, double
     uint16_t _videoWidth;
     uint16_t _videoHeight;
     ARDMediaBandwidthProfile _bandwidthProfile;
+    uint16_t _maxBitrateKbps;
 
     ARDVideoDepacketizer *_depacketizer;
     ARDVideoDecoder *_videoDecoder;
@@ -346,6 +347,7 @@ static NSData *ARDRTCPRCTL(uint32_t viewerSSRC, uint32_t newestTimestamp, double
                                            videoWidth:(uint16_t)videoWidth
                                           videoHeight:(uint16_t)videoHeight
                                      bandwidthProfile:(ARDMediaBandwidthProfile)profile
+                                       maxBitrateKbps:(uint16_t)maxBitrateKbps
 {
     __block NSData *offerData = nil;
     dispatch_sync(_mediaQueue, ^{
@@ -376,6 +378,9 @@ static NSData *ARDRTCPRCTL(uint32_t viewerSSRC, uint32_t newestTimestamp, double
         self->_videoWidth = videoWidth;
         self->_videoHeight = videoHeight;
         self->_bandwidthProfile = profile;
+        self->_maxBitrateKbps = (maxBitrateKbps > 0)
+            ? maxBitrateKbps
+            : ((profile == ARDMediaBandwidthProfileConstrained) ? 6000 : kARDDefaultRCTLKbps);
 
         self->_depacketizer = [[ARDVideoDepacketizer alloc] initWithCodec:ARDMediaVideoCodecHEVC];
         self->_hasVideoMediaSSRC = NO;
@@ -508,7 +513,9 @@ static NSData *ARDRTCPRCTL(uint32_t viewerSSRC, uint32_t newestTimestamp, double
 
     // Standalone RCTL packet once we have received at least one video packet
     if (_videoReceived > 0) {
-        uint16_t capKbps = (_bandwidthProfile == ARDMediaBandwidthProfileConstrained) ? 6000 : kARDDefaultRCTLKbps;
+        uint16_t capKbps = (_maxBitrateKbps > 0)
+            ? _maxBitrateKbps
+            : ((_bandwidthProfile == ARDMediaBandwidthProfileConstrained) ? 6000 : kARDDefaultRCTLKbps);
         NSData *rctl = ARDRTCPRCTL(_videoViewerSSRC, _videoNewestTS, now - _videoNewestArrival,
                                    now - _epochTime, 0.0, 0, _videoReceived, capKbps);
         [self _sendRTCPData:rctl isVideo:YES];

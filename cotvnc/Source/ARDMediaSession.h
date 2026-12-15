@@ -33,7 +33,8 @@ NS_ASSUME_NONNULL_BEGIN
                                             videoPort:(uint16_t)videoPort
                                            videoWidth:(uint16_t)videoWidth
                                           videoHeight:(uint16_t)videoHeight
-                                     bandwidthProfile:(ARDMediaBandwidthProfile)profile;
+                                     bandwidthProfile:(ARDMediaBandwidthProfile)profile
+                                       maxBitrateKbps:(uint16_t)maxBitrateKbps;
 
 /// Called when the Mac sends MediaReply Type 2 (Answer). Starts RTCP timers and startup watchdog.
 - (void)handleMediaAnswer;

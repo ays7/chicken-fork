@@ -1398,6 +1398,24 @@ static NSData *compressZlib(NSData *uncompressedData) {
     return ARDMediaBandwidthProfileFull;
 }
 
+- (uint16_t)_effectiveMaxBitrateKbps
+{
+    if (![server_ respondsToSelector:@selector(ardQualityMode)]) {
+        return 60000;
+    }
+    switch ((ARDQualityMode)[server_ ardQualityMode]) {
+        case ARDQualityModeHigh:
+            return 40000;
+        case ARDQualityModeBalanced:
+            return 20000;
+        case ARDQualityModeFast:
+            return 6000;
+        case ARDQualityModeProfile:
+        default:
+            return 60000;
+    }
+}
+
 - (void)handleAppleMediaStreamData:(NSData *)mediaData
 {
     ARDMediaReply *reply = [ARDMediaReply replyWithPayloadData:mediaData];
@@ -1481,13 +1499,15 @@ static NSData *compressZlib(NSData *uncompressedData) {
     uint16_t w = (uint16_t)MIN(_ardDisplayLayout.framebufferWidth, 65535);
     uint16_t h = (uint16_t)MIN(_ardDisplayLayout.framebufferHeight, 65535);
     ARDMediaBandwidthProfile profile = [self _effectiveBandwidthProfile];
+    uint16_t maxKbps = [self _effectiveMaxBitrateKbps];
 
     NSData *offer = [_ardMediaSession prepareOfferForTCPFileDescriptor:tcpFD
                                                              audioPort:_pendingAudioPort
                                                              videoPort:_pendingVideoPort
                                                             videoWidth:w
                                                            videoHeight:h
-                                                      bandwidthProfile:profile];
+                                                      bandwidthProfile:profile
+                                                        maxBitrateKbps:maxKbps];
     _hasPendingMediaPorts = NO;
     if (!offer) {
         DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Failed to bind/prepare UDP media offer; falling back to Virtual Display (TCP).", self, [self fileDescriptor]);
