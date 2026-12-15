@@ -460,31 +460,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This Mac does not advertise Virtual Display support (requires macOS Sonoma 14 or later). Continuing will show your session on the Mac's physical display."
+            "value": "This Mac does not advertise Virtual Display support (requires an Apple Silicon Mac running macOS Sonoma 14 or later). Continuing will show your session on the Mac's physical display."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce Mac ne prend pas en charge l'écran virtuel (nécessite macOS Sonoma 14 ou ultérieur). Si vous continuez, votre session s'affichera sur l'écran physique du Mac."
+            "value": "Ce Mac ne prend pas en charge l'écran virtuel (nécessite un Mac Apple Silicon sous macOS Sonoma 14 ou ultérieur). Si vous continuez, votre session s'affichera sur l'écran physique du Mac."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Questo Mac non supporta lo schermo virtuale (richiede macOS Sonoma 14 o successivo). Continuando, la sessione sarà visibile sullo schermo fisico del Mac."
+            "value": "Questo Mac non supporta lo schermo virtuale (richiede un Mac Apple Silicon con macOS Sonoma 14 o successivo). Continuando, la sessione sarà visibile sullo schermo fisico del Mac."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この Mac は仮想ディスプレイをサポートしていません（macOS Sonoma 14 以降が必要です）。続行すると、セッションが Mac の物理ディスプレイに表示されます。"
+            "value": "この Mac は仮想ディスプレイをサポートしていません（macOS Sonoma 14 以降を搭載した Apple シリコン Mac が必要です）。続行すると、セッションが Mac の物理ディスプレイに表示されます。"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Цей Mac не підтримує віртуальний дисплей (потрібна macOS Sonoma 14 або новіша). Якщо продовжити, сесія відображатиметься на фізичному дисплеї Mac."
+            "value": "Цей Mac не підтримує віртуальний дисплей (потрібен Mac із Apple Silicon під керуванням macOS Sonoma 14 або новішої). Якщо продовжити, сесія відображатиметься на фізичному дисплеї Mac."
           }
         }
       }
@@ -701,31 +701,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Physical Display shares the Mac's attached monitors. Virtual Display creates a dynamically resizable virtual screen and takes the Mac's physical displays offline while connected (requires macOS 14+, no Remote Management required)."
+            "value": "Physical Display shares the Mac's attached monitors. Virtual Display creates a dynamically resizable virtual screen and takes the Mac's physical displays offline while connected (requires an Apple Silicon Mac with macOS 14+, no Remote Management required)."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Écran physique partage les moniteurs connectés au Mac. Écran virtuel crée un écran virtuel redimensionnable dynamiquement et désactive les écrans physiques du Mac pendant la session (nécessite macOS 14+, sans gestion à distance)."
+            "value": "Écran physique partage les moniteurs connectés au Mac. Écran virtuel crée un écran virtuel redimensionnable dynamiquement et désactive les écrans physiques du Mac pendant la session (nécessite un Mac Apple Silicon sous macOS 14+, sans gestion à distance)."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schermo fisico condivide i monitor collegati al Mac. Schermo virtuale crea uno schermo virtuale ridimensionabile dinamicamente e disattiva gli schermi fisici del Mac durante la connessione (richiede macOS 14+, senza gestione remota)."
+            "value": "Schermo fisico condivide i monitor collegati al Mac. Schermo virtuale crea uno schermo virtuale ridimensionabile dinamicamente e disattiva gli schermi fisici del Mac durante la connessione (richiede un Mac Apple Silicon con macOS 14+, senza gestione remota)."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "「物理ディスプレイ」は Mac に接続されたモニターを共有します。「仮想ディスプレイ」はウィンドウサイズに合わせて動的にリサイズされる仮想画面を作成し、接続中は Mac の物理ディスプレイをオフラインにします（macOS 14 以降が必要、リモートマネジメント不要）。"
+            "value": "「物理ディスプレイ」は Mac に接続されたモニターを共有します。「仮想ディスプレイ」はウィンドウサイズに合わせて動的にリサイズされる仮想画面を作成し、接続中は Mac の物理ディスプレイをオフラインにします（macOS 14 以降搭載の Apple シリコン Mac が必要、リモートマネジメント不要）。"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Фізичний дисплей показує підключені монітори Mac. Віртуальний дисплей створює екран із динамічною зміною розміру та вимикає фізичні дисплеї Mac на час підключення (потрібна macOS 14+, без віддаленого керування)."
+            "value": "Фізичний дисплей показує підключені монітори Mac. Віртуальний дисплей створює екран із динамічною зміною розміру та вимикає фізичні дисплеї Mac на час підключення (потрібен Mac із Apple Silicon і macOS 14+, без віддаленого керування)."
           }
         }
       }
