@@ -1,9 +1,6 @@
 name: Build Signed & Notarized DMG
 
 on:
-  push:
-    branches:
-      - staging
   workflow_dispatch:
 
 permissions:
