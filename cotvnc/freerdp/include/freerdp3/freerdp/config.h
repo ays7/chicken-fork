@@ -28,6 +28,7 @@
 /* #undef WITH_WIN8 */
 /* #undef WITH_AAD */
 /* #undef WITH_CAIRO */
+/* #undef WITH_LIBSMB2 */
 /* #undef WITH_SWSCALE */
 /* #undef WITH_SWSCALE_LOADING */
 /* #undef WITH_RDPSND_DSOUND */
@@ -161,6 +162,13 @@
 #define CHANNEL_RDPEI
 #define CHANNEL_RDPEI_CLIENT
 #define CHANNEL_RDPEI_SERVER
+/** If defined the Core Input channel ([MS-RDPECI]) is available.
+ *
+ *  \since version 3.35.0
+ */
+/* #undef CHANNEL_RDPECI */
+/* #undef CHANNEL_RDPECI_CLIENT */
+/* #undef CHANNEL_RDPECI_SERVER */
 #define CHANNEL_RDPGFX
 #define CHANNEL_RDPGFX_CLIENT
 #define CHANNEL_RDPGFX_SERVER
@@ -168,7 +176,7 @@
  *
  *  \since version 3.0.0
  */
-#define CHANNEL_RDPEMSC
+/* #undef CHANNEL_RDPEMSC */
 
 /** If defined mouse cursor channel support is available.
  *
@@ -180,7 +188,7 @@
  *
  *  \since version 3.0.0
  */
-#define CHANNEL_RDPEMSC_SERVER
+/* #undef CHANNEL_RDPEMSC_SERVER */
 #define CHANNEL_RDPSND
 #define CHANNEL_RDPSND_CLIENT
 #define CHANNEL_RDPSND_SERVER

@@ -1,6 +1,6 @@
 //
 //  test_clipboard_codec.m
-//  Automated unit tests for ClipboardCodec and FreeRDP 3.34.2 headers.
+//  Automated unit tests for ClipboardCodec and FreeRDP 3.35.0 headers.
 //
 
 #import <Cocoa/Cocoa.h>
@@ -102,9 +102,9 @@ static BOOL DecodePNGToRGBA(NSData *pngData, size_t *outW, size_t *outH, NSMutab
 static void testFreeRDPVersion(void)
 {
     ASSERT_EQ_INT(FREERDP_VERSION_MAJOR, 3, "FreeRDP major version");
-    ASSERT_EQ_INT(FREERDP_VERSION_MINOR, 34, "FreeRDP minor version");
-    ASSERT_EQ_INT(FREERDP_VERSION_REVISION, 2, "FreeRDP revision");
-    ASSERT_TRUE(strcmp(FREERDP_VERSION_FULL, "3.34.2") == 0, "FREERDP_VERSION_FULL should be 3.34.2");
+    ASSERT_EQ_INT(FREERDP_VERSION_MINOR, 35, "FreeRDP minor version");
+    ASSERT_EQ_INT(FREERDP_VERSION_REVISION, 0, "FreeRDP revision");
+    ASSERT_TRUE(strcmp(FREERDP_VERSION_FULL, "3.35.0") == 0, "FREERDP_VERSION_FULL should be 3.35.0");
 }
 
 static void testTextCodecs(void)
