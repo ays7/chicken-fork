@@ -32,6 +32,8 @@
 #include <freerdp/client/cliprdr.h>
 #include <freerdp/client/cmdline.h>
 #include <freerdp/event.h>
+#include <freerdp/multitransport.h>
+#include <freerdp/channels/drdynvc.h>
 #include <winpr/synch.h>
 #include <sys/socket.h>
 #include <netdb.h>
@@ -437,7 +439,13 @@ enum {
     freerdp_settings_set_bool(settings, FreeRDP_NetworkAutoDetect, TRUE);
     freerdp_settings_set_bool(settings, FreeRDP_SupportHeartbeatPdu, TRUE);
     freerdp_settings_set_bool(settings, FreeRDP_SupportErrorInfoPdu, TRUE);
-    freerdp_settings_set_bool(settings, FreeRDP_SupportMultitransport, FALSE);
+    // Enable reliable UDP multitransport (rdpeudp/rdpemt + Soft-Sync for rdpemsc/rdpeci/rdpgfx)
+    // only for direct connections; SSH tunnels forward TCP only.
+    BOOL enableUdp = (sshTunnel == nil);
+    freerdp_settings_set_bool(settings, FreeRDP_SupportMultitransport, enableUdp ? TRUE : FALSE);
+    freerdp_settings_set_bool(settings, FreeRDP_SupportMultitransportUdp, enableUdp ? TRUE : FALSE);
+    freerdp_settings_set_uint32(settings, FreeRDP_MultitransportFlags,
+                                 enableUdp ? TRANSPORT_TYPE_UDP_FECR : 0);
 
     // Security negotiation
     freerdp_settings_set_bool(settings, FreeRDP_NegotiateSecurityLayer, TRUE);
@@ -767,6 +775,7 @@ enum {
         [self syncKeyboardLockState];
 
         BOOL eventLoopFailed = NO;
+        FreeRDP_MultitransportTunnelState lastUdpState = FREERDP_MULTITRANSPORT_TUNNEL_NONE;
         HANDLE handles[64];
         while (!shouldStop && !freerdp_shall_disconnect_context(ctx))
         {
@@ -799,6 +808,22 @@ enum {
                       err, freerdp_get_last_error_string(err));
                 eventLoopFailed = YES;
                 break;
+            }
+
+            if (freerdp_settings_get_bool(ctx->settings, FreeRDP_SupportMultitransportUdp))
+            {
+                FreeRDP_MultitransportTunnelState udpState =
+                    freerdp_multitransport_get_tunnel_state(ctx, TUNNELTYPE_UDPFECR);
+                if (udpState != lastUdpState)
+                {
+                    const char *stateName = "NONE";
+                    if (udpState == FREERDP_MULTITRANSPORT_TUNNEL_PENDING)
+                        stateName = "PENDING";
+                    else if (udpState == FREERDP_MULTITRANSPORT_TUNNEL_READY)
+                        stateName = "READY";
+                    NSLog(@"[RDPConnection] UDP multitransport (UDPFECR) tunnel state: %s", stateName);
+                    lastUdpState = udpState;
+                }
             }
         }
 

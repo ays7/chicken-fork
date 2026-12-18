@@ -111,6 +111,11 @@ freerdp_settings_set_uint32(settings, FreeRDP_TlsSecLevel, 1);    // Level 1 all
 
 ### D. Channels, Clipboard, Dynamic Resolution & Redirection Dependencies
 - **Dynamic Channels (`drdynvc`)**: Set `FreeRDP_SupportDynamicChannels = TRUE` whenever using `disp`, `rdpgfx`, `audin`, `rdpsnd` (dynamic), or `ainput`.
+- **Reliable UDP Multitransport (`rdpeudp` / `rdpemt`, `rdpemsc`, `rdpeci`)**:
+  - Built with `-DWITH_RDPEUDP=ON -DWITH_RDPEUDP_SERVER=OFF -DCHANNEL_RDPEMSC=ON -DCHANNEL_RDPEMSC_CLIENT=ON -DCHANNEL_RDPECI=ON -DCHANNEL_RDPECI_CLIENT=ON`.
+  - FreeRDP 3.35.0 only implements reliable UDP with FEC (`TRANSPORT_TYPE_UDP_FECR`); lossy UDP is declined automatically, and non-TLS or blocked UDP sessions fall back to TCP.
+  - When `FreeRDP_SupportMultitransportUdp == TRUE`, `freerdp_client_load_addins()` automatically loads `rdpemsc` (`[MS-RDPEMSC]` cursor channel) and `rdpeci` (`[MS-RDPECI]` core input channel), and `drdynvc` registers Soft-Sync callbacks automatically—no extra channel callbacks or socket code are required in `RDPConnection.m`.
+  - **SSH Tunnel Rule**: Because SSH only forwards TCP, **always** set `FreeRDP_SupportMultitransport = FALSE`, `FreeRDP_SupportMultitransportUdp = FALSE`, and `FreeRDP_MultitransportFlags = 0` when `sshTunnel != nil` to avoid stalling on loopback UDP.
 - **Dynamic Display Resize (`disp` / `MS-RDPEDISP`)**:
   - Set `FreeRDP_SupportDisplayControl = TRUE` and `FreeRDP_DynamicResolutionUpdate = TRUE`.
   - Once `DispClientContext` connects via `DISP_DVC_CHANNEL_NAME`, the server advertises caps via `DisplayControlCaps` (`pcDispCaps`).

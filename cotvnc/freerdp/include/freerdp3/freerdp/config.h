@@ -67,7 +67,7 @@
 /* #undef WITH_GFX_AV2 */
 /* #undef WITH_GFX_AV2_I444 */
 /* #undef WITH_GFX_AZURE */
-/* #undef WITH_RDPEUDP */
+#define WITH_RDPEUDP
 /** If defined, the server supports UDP multitransport and freerdp/server/udp.h is installed.
  *  This requires WITH_RDPEUDP, which only signified client support before version 3.34.0.
  *  Use -DWITH_RDPEUDP_SERVER=OFF to exclude it.
@@ -166,8 +166,8 @@
  *
  *  \since version 3.35.0
  */
-/* #undef CHANNEL_RDPECI */
-/* #undef CHANNEL_RDPECI_CLIENT */
+#define CHANNEL_RDPECI
+#define CHANNEL_RDPECI_CLIENT
 /* #undef CHANNEL_RDPECI_SERVER */
 #define CHANNEL_RDPGFX
 #define CHANNEL_RDPGFX_CLIENT
@@ -176,19 +176,19 @@
  *
  *  \since version 3.0.0
  */
-/* #undef CHANNEL_RDPEMSC */
+#define CHANNEL_RDPEMSC
 
 /** If defined mouse cursor channel support is available.
  *
  *  \since version 3.0.0
  */
-/* #undef CHANNEL_RDPEMSC_CLIENT */
+#define CHANNEL_RDPEMSC_CLIENT
 
 /** If defined mouse cursor channel support is available.
  *
  *  \since version 3.0.0
  */
-/* #undef CHANNEL_RDPEMSC_SERVER */
+#define CHANNEL_RDPEMSC_SERVER
 #define CHANNEL_RDPSND
 #define CHANNEL_RDPSND_CLIENT
 #define CHANNEL_RDPSND_SERVER
