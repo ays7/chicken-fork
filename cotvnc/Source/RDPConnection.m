@@ -6,6 +6,7 @@
 //
 
 #import "RDPConnection.h"
+#import "ScrollWheelMath.h"
 #import "ClipboardCodec.h"
 #import "RDPFrameBuffer.h"
 #import "Session.h"
@@ -439,6 +440,8 @@ enum {
     freerdp_settings_set_bool(settings, FreeRDP_NetworkAutoDetect, TRUE);
     freerdp_settings_set_bool(settings, FreeRDP_SupportHeartbeatPdu, TRUE);
     freerdp_settings_set_bool(settings, FreeRDP_SupportErrorInfoPdu, TRUE);
+    freerdp_settings_set_bool(settings, FreeRDP_MouseHasWheel, TRUE);
+    freerdp_settings_set_bool(settings, FreeRDP_HasHorizontalWheel, TRUE);
     // Enable reliable UDP multitransport (rdpeudp/rdpemt + Soft-Sync for rdpemsc/rdpeci/rdpgfx)
     // only for direct connections; SSH tunnels forward TCP only.
     BOOL enableUdp = (sshTunnel == nil);
@@ -2223,14 +2226,11 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
 
 #pragma mark - Mouse & Key Events from EventFilter
 
-- (void)mouseAt:(NSPoint)thePoint buttons:(unsigned int)mask
+- (BOOL)_rdpCoordinatesForViewPoint:(NSPoint)thePoint x:(UINT16 *)outX y:(UINT16 *)outY
 {
-    if (!freerdpContext || !isConnected)
-        return;
-
     RFBView *activeView = [_eventFilter view] ?: rfbView;
     if (!activeView)
-        return;
+        return NO;
 
     UINT16 x = 0;
     UINT16 y = 0;
@@ -2261,6 +2261,21 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
         x = (UINT16)(localX + monOrigin.x);
         y = (UINT16)(localY + monOrigin.y);
     }
+
+    if (outX) *outX = x;
+    if (outY) *outY = y;
+    return YES;
+}
+
+- (void)mouseAt:(NSPoint)thePoint buttons:(unsigned int)mask
+{
+    if (!freerdpContext || !isConnected)
+        return;
+
+    UINT16 x = 0;
+    UINT16 y = 0;
+    if (![self _rdpCoordinatesForViewPoint:thePoint x:&x y:&y])
+        return;
 
     if (x == lastSentMouseX && y == lastSentMouseY)
         return;
@@ -2285,39 +2300,11 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
     if (!freerdpContext || !isConnected)
         return;
 
-    RFBView *activeView = [_eventFilter view] ?: rfbView;
-    if (!activeView)
-        return;
-
     UINT16 x = 0;
     UINT16 y = 0;
+    if (![self _rdpCoordinatesForViewPoint:thePoint x:&x y:&y])
+        return;
 
-    if (session && [session isInMultiMonitorFullScreen])
-    {
-        NSPoint rdpPt = [session rdpCoordinatesForViewPoint:thePoint inView:activeView];
-        x = (UINT16)rdpPt.x;
-        y = (UINT16)rdpPt.y;
-    }
-    else
-    {
-        CGFloat fbScale = [activeView displayScale];
-        if (fbScale <= 0.0) fbScale = 1.0;
-        CGFloat width = [activeView bounds].size.width;
-        CGFloat height = [activeView bounds].size.height;
-
-        if (thePoint.x < 0) thePoint.x = 0;
-        if (thePoint.y < 0) thePoint.y = 0;
-        if (thePoint.x >= width) thePoint.x = width > 0 ? width - 0.5 : 0;
-        if (thePoint.y >= height) thePoint.y = height > 0 ? height - 0.5 : 0;
-
-        NSPoint monOrigin = [activeView monitorOrigin];
-        UINT16 localX = (UINT16)(thePoint.x * fbScale);
-        UINT16 localY = (UINT16)((height - thePoint.y) * fbScale - 1.0);
-        if (localY >= (UINT16)(height * fbScale)) localY = 0;
-
-        x = (UINT16)(localX + monOrigin.x);
-        y = (UINT16)(localY + monOrigin.y);
-    }
     lastSentMouseX = x;
     lastSentMouseY = y;
 
@@ -2346,17 +2333,93 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
             }
             if (mask & 8 /* wheel up */)
             {
-                freerdp_input_send_mouse_event(ctx->input, PTR_FLAGS_WHEEL | 0x0078, x, y);
+                freerdp_input_send_mouse_event(ctx->input, ScrollEncodeRDPWheelFlags(PTR_FLAGS_WHEEL, 120), x, y);
             }
             if (mask & 16 /* wheel down */)
             {
-                freerdp_input_send_mouse_event(ctx->input, PTR_FLAGS_WHEEL | PTR_FLAGS_WHEEL_NEGATIVE | 0x0078, x, y);
+                freerdp_input_send_mouse_event(ctx->input, ScrollEncodeRDPWheelFlags(PTR_FLAGS_WHEEL, -120), x, y);
+            }
+            if (mask & 32 /* wheel left */)
+            {
+                freerdp_input_send_mouse_event(ctx->input, ScrollEncodeRDPWheelFlags(PTR_FLAGS_HWHEEL, -120), x, y);
+            }
+            if (mask & 64 /* wheel right */)
+            {
+                freerdp_input_send_mouse_event(ctx->input, ScrollEncodeRDPWheelFlags(PTR_FLAGS_HWHEEL, 120), x, y);
             }
         }
     }
     [inputLock unlock];
 
     _pressedButtons = mask;
+}
+
+- (void)scrollAt:(NSPoint)thePoint buttons:(unsigned int)mask deltaX:(CGFloat)deltaX deltaY:(CGFloat)deltaY precise:(BOOL)isPrecise
+{
+    (void)mask;
+    if (!freerdpContext || !isConnected)
+        return;
+
+    UINT16 x = 0;
+    UINT16 y = 0;
+    if (![self _rdpCoordinatesForViewPoint:thePoint x:&x y:&y])
+        return;
+
+    bool preciseFlag = isPrecise ? true : false;
+    int unitsY = ScrollConsumeRDPUnits(deltaY,
+                                       preciseFlag,
+                                       kRDPWheelUnitsPerPoint,
+                                       kRDPWheelUnitsPerLine,
+                                       &_scrollAccumulatorY);
+    // macOS scrollingDeltaX > 0 means scroll left (RDP HWHEEL negative);
+    // scrollingDeltaX < 0 means scroll right (RDP HWHEEL positive).
+    int unitsX = -ScrollConsumeRDPUnits(deltaX,
+                                        preciseFlag,
+                                        kRDPWheelUnitsPerPoint,
+                                        kRDPWheelUnitsPerLine,
+                                        &_scrollAccumulatorX);
+
+    if (unitsY == 0 && unitsX == 0)
+        return;
+
+    lastSentMouseX = x;
+    lastSentMouseY = y;
+
+    [inputLock lock];
+    if (freerdpContext && isConnected)
+    {
+        rdpContext *ctx = (rdpContext *)freerdpContext;
+        if (ctx && ctx->input)
+        {
+            int remainingY = unitsY;
+            while (remainingY != 0)
+            {
+                int chunk = remainingY;
+                if (chunk > kRDPMaxWheelChunk) chunk = kRDPMaxWheelChunk;
+                else if (chunk < -kRDPMaxWheelChunk) chunk = -kRDPMaxWheelChunk;
+                UINT16 flags = ScrollEncodeRDPWheelFlags(PTR_FLAGS_WHEEL, chunk);
+                freerdp_input_send_mouse_event(ctx->input, flags, x, y);
+                remainingY -= chunk;
+            }
+            int remainingX = unitsX;
+            while (remainingX != 0)
+            {
+                int chunk = remainingX;
+                if (chunk > kRDPMaxWheelChunk) chunk = kRDPMaxWheelChunk;
+                else if (chunk < -kRDPMaxWheelChunk) chunk = -kRDPMaxWheelChunk;
+                UINT16 flags = ScrollEncodeRDPWheelFlags(PTR_FLAGS_HWHEEL, chunk);
+                freerdp_input_send_mouse_event(ctx->input, flags, x, y);
+                remainingX -= chunk;
+            }
+        }
+    }
+    [inputLock unlock];
+}
+
+- (void)resetScrollState
+{
+    _scrollAccumulatorX = 0.0;
+    _scrollAccumulatorY = 0.0;
 }
 
 - (UINT32)_currentKeyboardSyncFlags

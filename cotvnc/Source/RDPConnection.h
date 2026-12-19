@@ -61,6 +61,8 @@ typedef NS_ENUM(NSInteger, RDPDisconnectDisposition) {
     NSTrackingRectTag _mouseMovedTrackingTag;
     uint16_t lastSentMouseX;
     uint16_t lastSentMouseY;
+    CGFloat _scrollAccumulatorX;
+    CGFloat _scrollAccumulatorY;
 
     BOOL desiredNumLockOn;
     BOOL serverNumLockKnown;

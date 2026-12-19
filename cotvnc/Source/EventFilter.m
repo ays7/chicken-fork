@@ -30,8 +30,6 @@
     - With the exception of mouseAt:, the messages sent to RFBConnection only
       buffer the messages, so writeBuffer is sent in write this data. */
 
-#define SCROLL_THRESH 1.0
-
 static inline unsigned int
 ButtonNumberToArrayIndex( unsigned int buttonNumber )
 {
@@ -187,27 +185,28 @@ ButtonNumberToRFBButtomMask( unsigned int buttonNumber )
 
 - (void)scrollWheel: (NSEvent *)theEvent
 {
-	int addMask;
-
 	if ( _viewOnly )
 		return;
 
-    // touchpads can generate lots of scroll events with deltaY close to 0,
-    // which we ignore
-    if ( [theEvent deltaY] > SCROLL_THRESH )
-		addMask = rfbButton4Mask;
-	else if ( [theEvent deltaY] < -SCROLL_THRESH )
-		addMask = rfbButton5Mask;
-    else
-        return;
+	NSEventPhase phase = [theEvent phase];
+	if ( phase == NSEventPhaseBegan )
+		[_connection resetScrollState];
 
-	[self sendAllPendingQueueEntriesNow];
-    NSPoint	p = [_view convertPoint: [[_view window] convertPointFromScreen: [NSEvent mouseLocation]] 
-						  fromView: nil];
+	CGFloat dx = [theEvent scrollingDeltaX];
+	CGFloat dy = [theEvent scrollingDeltaY];
+	BOOL precise = [theEvent hasPreciseScrollingDeltas];
 
-    [_connection mouseClickedAt: p buttons: _pressedButtons | addMask];	// 'Mouse button down'
-    [_connection mouseClickedAt: p buttons: _pressedButtons];			// 'Mouse button up'
-    [_connection writeBuffer];
+	if ( dx != 0.0 || dy != 0.0 )
+	{
+		[self sendAllPendingQueueEntriesNow];
+		NSPoint p = [_view convertPoint: [[_view window] convertPointFromScreen: [NSEvent mouseLocation]]
+							   fromView: nil];
+		[_connection scrollAt: p buttons: _pressedButtons deltaX: dx deltaY: dy precise: precise];
+		[_connection writeBuffer];
+	}
+
+	if ( phase == NSEventPhaseEnded || phase == NSEventPhaseCancelled )
+		[_connection resetScrollState];
 }
 
 - (void)mouseMoved:(NSEvent *)theEvent
@@ -283,6 +282,7 @@ ButtonNumberToRFBButtomMask( unsigned int buttonNumber )
 	_clickWhileHoldingModifierStillDown[1] = NO;
 	[self _resetMultiTapTimer: nil];
 	[self _resetTapModifierAndClick: nil];
+	[_connection resetScrollState];
 }
 
 

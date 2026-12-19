@@ -17,6 +17,7 @@
  */
 
 #import "RFBConnection.h"
+#import "ScrollWheelMath.h"
 #import <zlib.h>
 #import <openssl/crypto.h>
 #import "AppDelegate.h"
@@ -875,6 +876,52 @@
 
     lastMouseX = msg.x;
     lastMouseY = msg.y;
+}
+
+- (void)scrollAt:(NSPoint)thePoint buttons:(unsigned int)mask deltaX:(CGFloat)deltaX deltaY:(CGFloat)deltaY precise:(BOOL)isPrecise
+{
+    if (_inputGatedForVirtualDisplayDecision)
+        return;
+
+    int stepsY = ScrollConsumeDiscreteSteps(deltaY,
+                                            isPrecise ? true : false,
+                                            kRFBScrollPreciseStep,
+                                            kRFBScrollLineStep,
+                                            kRFBMaxScrollStepsPerEvent,
+                                            &_scrollAccumulatorY);
+    int stepsX = ScrollConsumeDiscreteSteps(deltaX,
+                                            isPrecise ? true : false,
+                                            kRFBScrollPreciseStep,
+                                            kRFBScrollLineStep,
+                                            kRFBMaxScrollStepsPerEvent,
+                                            &_scrollAccumulatorX);
+
+    if (stepsY != 0)
+    {
+        unsigned int buttonMask = (stepsY > 0) ? rfbButton4Mask : rfbButton5Mask;
+        int count = (stepsY > 0) ? stepsY : -stepsY;
+        for (int i = 0; i < count; i++)
+        {
+            [self mouseClickedAt:thePoint buttons:mask | buttonMask];
+            [self mouseClickedAt:thePoint buttons:mask];
+        }
+    }
+    if (stepsX != 0)
+    {
+        unsigned int buttonMask = (stepsX > 0) ? rfbButton6Mask : rfbButton7Mask;
+        int count = (stepsX > 0) ? stepsX : -stepsX;
+        for (int i = 0; i < count; i++)
+        {
+            [self mouseClickedAt:thePoint buttons:mask | buttonMask];
+            [self mouseClickedAt:thePoint buttons:mask];
+        }
+    }
+}
+
+- (void)resetScrollState
+{
+    _scrollAccumulatorX = 0.0;
+    _scrollAccumulatorY = 0.0;
 }
 
 - (void)sendModifier:(unsigned int)m pressed: (BOOL)pressed

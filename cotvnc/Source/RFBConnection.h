@@ -81,6 +81,8 @@
     CARD16  lastMouseX; // location of last mouse position we sent
     CARD16  lastMouseY;
     NSDate  *lastMouseMovement;
+    CGFloat _scrollAccumulatorX;
+    CGFloat _scrollAccumulatorY;
     unichar highSurrogate[2];
 
     SshTunnel   *sshTunnel;

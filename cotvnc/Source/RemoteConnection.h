@@ -56,6 +56,8 @@
 
 - (void)mouseAt:(NSPoint)thePoint buttons:(unsigned int)mask;
 - (void)mouseClickedAt:(NSPoint)thePoint buttons:(unsigned int)mask;
+- (void)scrollAt:(NSPoint)thePoint buttons:(unsigned int)mask deltaX:(CGFloat)deltaX deltaY:(CGFloat)deltaY precise:(BOOL)isPrecise;
+- (void)resetScrollState;
 - (void)sendKey:(unichar)c pressed:(BOOL)pressed;
 - (void)sendModifier:(unsigned int)m pressed:(BOOL)pressed;
 - (void)sendKeyCode:(unsigned int)key pressed:(BOOL)pressed;
