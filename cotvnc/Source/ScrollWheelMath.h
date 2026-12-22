@@ -14,7 +14,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-static const CGFloat kRFBScrollPreciseStep = 10.0;
+static const CGFloat kRFBScrollPreciseStep = 20.0;
 static const CGFloat kRFBScrollLineStep = 1.0;
 static const int kRFBMaxScrollStepsPerEvent = 5;
 

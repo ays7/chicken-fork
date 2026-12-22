@@ -52,14 +52,14 @@ static void test_rfb_button_masks(void)
 static void test_rfb_discrete_accumulation(void)
 {
     CGFloat acc = 0.0;
-    check_int("rfb sub-threshold 1", ScrollConsumeDiscreteSteps(4.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 0);
-    check_int("rfb sub-threshold 2", ScrollConsumeDiscreteSteps(4.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 0);
-    check_int("rfb crosses threshold", ScrollConsumeDiscreteSteps(3.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 1);
+    check_int("rfb sub-threshold 1", ScrollConsumeDiscreteSteps(8.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 0);
+    check_int("rfb sub-threshold 2", ScrollConsumeDiscreteSteps(8.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 0);
+    check_int("rfb crosses threshold", ScrollConsumeDiscreteSteps(5.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 1);
     check_double("rfb remainder", acc, 1.0);
 
     // Direction reversal resets remainder
-    check_int("rfb reversal negative", ScrollConsumeDiscreteSteps(-9.5, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 0);
-    check_double("rfb reversal remainder", acc, -9.5);
+    check_int("rfb reversal negative", ScrollConsumeDiscreteSteps(-19.5, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 0);
+    check_double("rfb reversal remainder", acc, -19.5);
     check_int("rfb reversal crosses", ScrollConsumeDiscreteSteps(-1.5, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), -1);
     check_double("rfb reversal final remainder", acc, -1.0);
 
