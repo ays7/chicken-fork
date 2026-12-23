@@ -18,6 +18,7 @@
  */
 
 #import <AuthPrompt.h>
+#import "ProtectedSecret.h"
 
 @implementation AuthPrompt
 
@@ -45,17 +46,22 @@
 
 - (void)stopSheet
 {
+    [passwordField setStringValue:@""];
     [panel.sheetParent endSheet:panel returnCode:NSModalResponseCancel];
 }
 
 - (IBAction)enterPassword:(id)sender
 {
-    [self.delegate authPasswordEntered:[passwordField stringValue]];
+    ProtectedSecret *secret = [ProtectedSecret secretWithString:[passwordField stringValue]];
+    [passwordField setStringValue:@""];
+    [self.delegate authPasswordEntered:secret];
+    [secret clear];
     [panel.sheetParent endSheet:panel returnCode:NSModalResponseOK];
 }
 
 - (IBAction)cancel:(id)sender
 {
+    [passwordField setStringValue:@""];
     [panel.sheetParent endSheet:panel returnCode:NSModalResponseCancel];
     [self.delegate authCancelled];
 }

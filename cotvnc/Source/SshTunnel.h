@@ -20,6 +20,7 @@
 #import <AppKit/AppKit.h>
 #import <netinet/in.h>
 
+@class ProtectedSecret;
 @class SshWaiter;
 @protocol IServerData;
 
@@ -50,6 +51,6 @@
 - (in_port_t)localPort;
 
 - (void)acceptKey:(BOOL)accept;
-- (void)usePassword:(NSString *)pass;
+- (void)usePasswordSecret:(ProtectedSecret *)passSecret;
 
 @end

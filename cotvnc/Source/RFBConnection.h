@@ -31,6 +31,7 @@
 @class EventFilter;
 @class FrameBuffer;
 @class Profile;
+@class ProtectedSecret;
 @class RFBHandshaker;
 @class RFBProtocol;
 @class RFBView;
@@ -75,7 +76,7 @@
     ByteReader      *currentReader;
     RFBHandshaker	*handshaker;
     id<IServerData> server_;
-    NSString        *password;
+    ProtectedSecret *_passwordSecret;
     NSString        *username;
     RFBProtocol     *rfbProtocol;
     CARD16  lastMouseX; // location of last mouse position we sent
@@ -165,7 +166,7 @@
 
 - (void)setRfbView:(RFBView *)view;
 - (void)setSession:(Session *)aSession;
-- (void)setPassword:(NSString *)password;
+- (void)setPasswordSecret:(ProtectedSecret *)passwordSecret;
 - (void)setUsername:(NSString *)aUsername;
 - (void)setSshTunnel:(SshTunnel *)tunnel;
 - (void)setReader:(ByteReader*)aReader;
@@ -210,7 +211,7 @@
 - (Profile*)profile;
 - (int) protocolMajorVersion;
 - (int) protocolMinorVersion;
-- (NSString*)password;
+- (ProtectedSecret*)passwordSecret;
 - (NSString*)username;
 - (BOOL)connectShared;
 - (BOOL)viewOnly;

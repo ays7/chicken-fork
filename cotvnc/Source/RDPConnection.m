@@ -6,6 +6,7 @@
 //
 
 #import "RDPConnection.h"
+#import "ProtectedSecret.h"
 #import "PowerPacingMath.h"
 #import "ScrollWheelMath.h"
 #import "ClipboardCodec.h"
@@ -165,8 +166,8 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
     if ((self = [super init]))
     {
         server_ = server;
-        if ([server password])
-            password = [[server password] copy];
+        if ([server passwordSecret])
+            _passwordSecret = [[server passwordSecret] copy];
         if ([server username])
             username = [[server username] copy];
         socketHandler = file;
@@ -195,8 +196,8 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
     if ((self = [super init]))
     {
         server_ = server;
-        if ([server password])
-            password = [[server password] copy];
+        if ([server passwordSecret])
+            _passwordSecret = [[server passwordSecret] copy];
         if ([server username])
             username = [[server username] copy];
         sshTunnel = tunnel;
@@ -339,32 +340,8 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
         if (cleanUser && [cleanUser length] > 0)
             freerdp_settings_set_string(settings, FreeRDP_Username, [cleanUser UTF8String]);
     }
-
-    NSString *pwdStr = password ? password : [server_ password];
-    if (password == nil && (!pwdStr || [pwdStr length] == 0) && [server_ host])
-    {
-        ServerDataManager *sdm = [ServerDataManager sharedInstance];
-        for (NSString *name in [sdm sortedServerNames])
-        {
-            id<IServerData> s = [sdm getServerWithName:name];
-            if ([s remoteProtocol] == RemoteProtocolRDP && [[s host] isEqualToString:[server_ host]])
-            {
-                if (!userStr || [userStr length] == 0 || [[s username] isEqualToString:userStr])
-                {
-                    if ([s password] && [[s password] length] > 0)
-                    {
-                        pwdStr = [s password];
-                        break;
-                    }
-                }
-            }
-        }
-    }
-    if (pwdStr && [pwdStr length] > 0)
-    {
-        freerdp_settings_set_string(settings, FreeRDP_Password, [pwdStr UTF8String]);
-        freerdp_settings_set_bool(settings, FreeRDP_AutoLogonEnabled, TRUE);
-    }
+    // FreeRDP_Password is set just-in-time inside threadMain: right before freerdp_connect()
+    // and scrubbed immediately after freerdp_connect() returns.
 
     NSSize prefSize = session ? [session preferredInitialDesktopSize] : NSZeroSize;
     if (prefSize.width < 200 || prefSize.height < 200)
@@ -772,15 +749,59 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
     return RDPDisconnectDispositionReconnectable;
 }
 
+- (ProtectedSecret *)_effectivePasswordSecretForUser:(NSString *)userStr cleanUser:(NSString *)cleanUser
+{
+    ProtectedSecret *pwdSecret = _passwordSecret ? _passwordSecret : [server_ passwordSecret];
+    if (_passwordSecret == nil && (!pwdSecret || [pwdSecret isEmpty]) && [server_ host])
+    {
+        ServerDataManager *sdm = [ServerDataManager sharedInstance];
+        for (NSString *name in [sdm sortedServerNames])
+        {
+            id<IServerData> s = [sdm getServerWithName:name];
+            if ([s remoteProtocol] == RemoteProtocolRDP && [[s host] isEqualToString:[server_ host]])
+            {
+                BOOL userMatches = (!userStr || [userStr length] == 0) ||
+                                   (cleanUser && [cleanUser length] > 0 && [[s username] isEqualToString:cleanUser]) ||
+                                   [[s username] isEqualToString:userStr];
+                if (userMatches)
+                {
+                    ProtectedSecret *candidate = [s passwordSecret];
+                    if (candidate && ![candidate isEmpty])
+                    {
+                        pwdSecret = candidate;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    return pwdSecret;
+}
+
 - (void)threadMain:(id)arg
 {
     @autoreleasepool {
         freerdp *inst = (freerdp *)freerdpInstance;
         rdpContext *ctx = (rdpContext *)freerdpContext;
 
+        NSString *userStr = username ? username : [server_ username];
+        ProtectedSecret *pwdSecret = [self _effectivePasswordSecretForUser:userStr cleanUser:nil];
+        if (pwdSecret && ![pwdSecret isEmpty])
+        {
+            [pwdSecret withUTF8Bytes:^(const char *utf8Pass, size_t length) {
+                (void)length;
+                freerdp_settings_set_string(ctx->settings, FreeRDP_Password, utf8Pass);
+                freerdp_settings_set_bool(ctx->settings, FreeRDP_AutoLogonEnabled, TRUE);
+            }];
+        }
+
         NSLog(@"[RDPConnection] Worker thread: starting freerdp_connect to %@:%u...",
               [server_ host], [server_ port] > 0 ? [server_ port] : 3389);
         BOOL ok = freerdp_connect(inst);
+        // Immediately scrub plaintext password from FreeRDP settings & connection ivar
+        freerdp_settings_set_string(ctx->settings, FreeRDP_Password, NULL);
+        [_passwordSecret clear];
+        _passwordSecret = nil;
         NSLog(@"[RDPConnection] freerdp_connect returned: %s", ok ? "TRUE" : "FALSE");
         if (!ok)
         {
@@ -1633,7 +1654,6 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
         return FALSE;
 
     NSString *userStr = username ? username : [server_ username];
-    NSString *pwdStr = password ? password : [server_ password];
     NSString *domainStr = nil;
     NSString *cleanUser = nil;
     if (userStr && [userStr length] > 0)
@@ -1641,31 +1661,13 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
         [ServerBase parseUsername:userStr domain:&domainStr username:&cleanUser];
     }
 
-    if (password == nil && (!pwdStr || [pwdStr length] == 0) && [server_ host])
-    {
-        ServerDataManager *sdm = [ServerDataManager sharedInstance];
-        for (NSString *name in [sdm sortedServerNames])
-        {
-            id<IServerData> s = [sdm getServerWithName:name];
-            if ([s remoteProtocol] == RemoteProtocolRDP && [[s host] isEqualToString:[server_ host]])
-            {
-                if (!cleanUser || [cleanUser length] == 0 || [[s username] isEqualToString:cleanUser] || [[s username] isEqualToString:userStr])
-                {
-                    if ([s password] && [[s password] length] > 0)
-                    {
-                        pwdStr = [s password];
-                        break;
-                    }
-                }
-            }
-        }
-    }
+    ProtectedSecret *pwdSecret = [self _effectivePasswordSecretForUser:userStr cleanUser:cleanUser];
 
-    if (!cleanUser || [cleanUser length] == 0 || !pwdStr || [pwdStr length] == 0)
+    if (!cleanUser || [cleanUser length] == 0 || !pwdSecret || [pwdSecret isEmpty])
     {
         __block BOOL accepted = NO;
         __block NSString *enteredUser = nil;
-        __block NSString *enteredPwd = nil;
+        __block ProtectedSecret *enteredPwdSecret = nil;
         __block BOOL remember = NO;
 
         NSString *displayHost = [server_ host];
@@ -1683,12 +1685,12 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
                                                                message:promptMsg
                                                        defaultUsername:userStr
                                                            outUsername:&enteredUser
-                                                           outPassword:&enteredPwd
+                                                     outPasswordSecret:&enteredPwdSecret
                                                            outRemember:&remember];
             if (accepted)
             {
                 [strongSession applyRDPCredentialsUsername:enteredUser
-                                                  password:enteredPwd
+                                            passwordSecret:enteredPwdSecret
                                                   remember:remember];
             }
         };
@@ -1700,14 +1702,17 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
 
         if (!accepted)
         {
+            [enteredPwdSecret clear];
             authCancelled = YES;
             return FALSE;
         }
 
         username = [enteredUser copy];
-        password = [enteredPwd copy];
+        [_passwordSecret clear];
+        _passwordSecret = [enteredPwdSecret copy];
+        [enteredPwdSecret clear];
         userStr = username;
-        pwdStr = password;
+        pwdSecret = _passwordSecret;
         domainStr = nil;
         cleanUser = nil;
         if (userStr && [userStr length] > 0)
@@ -1726,10 +1731,13 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
         if (*outDom) free(*outDom);
         *outDom = strdup([domainStr UTF8String]);
     }
-    if (outPwd && pwdStr && [pwdStr length] > 0)
+    if (outPwd && pwdSecret && ![pwdSecret isEmpty])
     {
-        if (*outPwd) free(*outPwd);
-        *outPwd = strdup([pwdStr UTF8String]);
+        [pwdSecret withUTF8Bytes:^(const char *utf8Pass, size_t length) {
+            (void)length;
+            if (*outPwd) free(*outPwd);
+            *outPwd = strdup(utf8Pass);
+        }];
     }
     NSLog(@"[RDPConnection] AuthenticateEx handled: user=%s domain=%s pwd=%s",
           (outUser && *outUser) ? *outUser : "(null)",
@@ -2119,7 +2127,7 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
 
 - (id<IServerData>)server { return server_; }
 - (SshTunnel *)sshTunnel { return sshTunnel; }
-- (NSString *)password { return password; }
+- (ProtectedSecret *)passwordSecret { return _passwordSecret; }
 - (NSString *)username { return username; }
 - (Profile *)profile
 {
@@ -2159,9 +2167,10 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
     username = [aUsername copy];
 }
 
-- (void)setPassword:(NSString *)aPassword
+- (void)setPasswordSecret:(ProtectedSecret *)aPasswordSecret
 {
-    password = [aPassword copy];
+    [_passwordSecret clear];
+    _passwordSecret = [aPasswordSecret copy];
 }
 
 - (void)setSshTunnel:(SshTunnel *)tunnel
@@ -2174,6 +2183,8 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
     [self removeMouseMovedTrackingRect];
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(performDelayedDesktopSize) object:nil];
 
+    [_passwordSecret clear];
+    _passwordSecret = nil;
     shouldStop = YES;
     dispReady = NO;
     cliprdrReady = NO;

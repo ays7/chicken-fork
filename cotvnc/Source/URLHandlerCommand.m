@@ -7,6 +7,7 @@
 //
 
 #import "URLHandlerCommand.h"
+#import "ProtectedSecret.h"
 #import "ServerDataViewController.h"
 #import "ServerBase.h"
 #import "RFBConnectionManager.h"
@@ -78,7 +79,7 @@ if (!(condition)) return [self scriptError: (errno) description: \
     [server setHost:[url host]];
     if ([url user])
         [server setUsername:[[url user] stringByRemovingPercentEncoding]];
-	[server setPassword:[url password]];
+	[server setPasswordSecret:[ProtectedSecret secretWithString:[url password]]];
 	
 	[viewCtrlr setServer:server];
 	[[viewCtrlr window] makeKeyAndOrderFront:self];

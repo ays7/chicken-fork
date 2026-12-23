@@ -298,10 +298,10 @@
     [delegate connectionFailed];
 }
 
-- (void)authPasswordEntered:(NSString *)password
+- (void)authPasswordEntered:(ProtectedSecret *)passwordSecret
 {
     auth = nil;
-    [tunnel usePassword:password];
+    [tunnel usePasswordSecret:passwordSecret];
     if ([delegate respondsToSelector:@selector(connectionSheetOver)])
         [delegate connectionSheetOver];
 }

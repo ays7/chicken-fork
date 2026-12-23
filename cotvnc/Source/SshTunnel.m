@@ -19,6 +19,7 @@
 
 #import "SshTunnel.h"
 #import "IServerData.h"
+#import "ProtectedSecret.h"
 #import "SshWaiter.h"
 
 #import <sys/socket.h>
@@ -507,9 +508,36 @@ static NSMutableSet *sRunningTunnels = nil;
         state = SSH_STATE_CLOSING;
 }
 
-- (void)usePassword:(NSString*)password
+- (void)usePasswordSecret:(ProtectedSecret *)passSecret
 {
-    [self writeToHelper:[password stringByAppendingString:@"\n"]];
+    if (state != SSH_STATE_PROMPT)
+        return;
+
+    int fd = open([fifo fileSystemRepresentation], O_WRONLY | O_NONBLOCK);
+    if (fd == -1) {
+        NSLog(@"Couldn't open FIFO to ssh helper: %s", strerror(errno));
+        errno = 0;
+    } else {
+        void (^writeLine)(const char *, size_t) = ^(const char *bytes, size_t len) {
+            if (len > 0 && write(fd, bytes, len) <= 0) {
+                NSLog(@"Couldn't write to ssh helper: %s", strerror(errno));
+                errno = 0;
+                return;
+            }
+            const char nl = '\n';
+            if (write(fd, &nl, 1) <= 0) {
+                NSLog(@"Couldn't write newline to ssh helper: %s", strerror(errno));
+                errno = 0;
+            }
+        };
+        if (passSecret) {
+            [passSecret withUTF8Bytes:writeLine];
+        } else {
+            writeLine("", 0);
+        }
+        close(fd);
+    }
+    state = SSH_STATE_OPENING;
 }
 
 - (void)sshTunnelConnected

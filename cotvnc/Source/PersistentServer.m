@@ -22,6 +22,7 @@
 #import "KeyEquivalent.h"
 #import "Profile.h"
 #import "ProfileDataManager.h"
+#import "ProtectedSecret.h"
 #import "ServerDataManager.h"
 
 @implementation PersistentServer
@@ -142,28 +143,36 @@
 	return _name;
 }
 
-- (NSString *)password
+- (ProtectedSecret *)passwordSecret
 {
     if (_rememberPassword) {
-        NSString    *service = [self keychainServiceName];
-        NSString    *pass;
-        pass = [[KeyChain defaultKeyChain] genericPasswordForService:service
-                                                account:[self saveName]];
+        NSString        *service = [self keychainServiceName];
+        ProtectedSecret *pass;
+        pass = [[KeyChain defaultKeyChain] genericSecretForService:service
+                                                           account:[self saveName]];
         if (pass)
             return pass;
         else {
             _rememberPassword = NO;
-            [super setPassword:nil];
-            return [super password];
+            [super setPasswordSecret:nil];
+            return [super passwordSecret];
         }
     } else
-        return [super password];
+        return [super passwordSecret];
 }
 
 
 - (BOOL)rememberPassword
 {
 	return _rememberPassword;
+}
+
+- (BOOL)hasSavedKeychainPassword
+{
+    if (!_rememberPassword)
+        return NO;
+    return [[KeyChain defaultKeyChain] hasGenericPasswordForService:[self keychainServiceName]
+                                                            account:[self saveName]];
 }
 
 - (void)setName: (NSString*)name
@@ -195,33 +204,36 @@
                                                             object:manager];
     }
 }
-- (void)setPassword: (NSString*)password
+- (void)setPasswordSecret: (ProtectedSecret*)passwordSecret
 {
 	if (_rememberPassword) {
         BOOL    saved;
 
-		saved = [[KeyChain defaultKeyChain] setGenericPassword:password
-                                        forService:[self keychainServiceName]
-                                           account:[self saveName]];
+		saved = [[KeyChain defaultKeyChain] setGenericSecret:passwordSecret
+                                                  forService:[self keychainServiceName]
+                                                     account:[self saveName]];
         if (!saved) {
             _rememberPassword = NO;
-            [super setPassword:password];
+            [super setPasswordSecret:passwordSecret];
         }
     } else
-        [super setPassword:password];
+        [super setPasswordSecret:passwordSecret];
 }
 
 - (void)setRememberPassword: (BOOL)rememberPassword
 {
 	if (rememberPassword && !_rememberPassword) {
-        if ([[KeyChain defaultKeyChain] setGenericPassword:_password
-                                        forService:[self keychainServiceName]
-                                           account:[self saveName]]) {
-            _password = nil;
+        if ([[KeyChain defaultKeyChain] setGenericSecret:_passwordSecret
+                                              forService:[self keychainServiceName]
+                                                 account:[self saveName]]) {
+            [_passwordSecret clear];
+            _passwordSecret = nil;
             _rememberPassword = YES;
         }
 	} else if (!rememberPassword && _rememberPassword) {
-        _password = [self password];
+        ProtectedSecret *loaded = [self passwordSecret];
+        [_passwordSecret clear];
+        _passwordSecret = [loaded copy];
 		[[KeyChain defaultKeyChain] removeGenericPasswordForService:[self keychainServiceName]
                             account:[self saveName]];
         _rememberPassword = NO;

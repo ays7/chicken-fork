@@ -25,11 +25,12 @@
 #define PORT_BASE 5900
 
 @class Profile;
+@class ProtectedSecret;
 
 // This represents all the data and settings needed to connect to a VNC server.
 @interface ServerBase : NSObject <IServerData> {
 	NSString* _host;
-	NSString* _password;
+	ProtectedSecret* _passwordSecret;
 	int       _port;
 	bool      _shared;
 
@@ -65,7 +66,7 @@
 
 - (NSString*)name;
 - (NSString*)host;
-- (NSString*)password;
+- (ProtectedSecret*)passwordSecret;
 - (RemoteProtocol)remoteProtocol;
 - (NSString*)username;
 + (void)parseUsername:(NSString *)rawUsername domain:(NSString **)outDomain username:(NSString **)outUser;
@@ -91,7 +92,7 @@
 
 - (void)setHost: (NSString*)host;
 - (BOOL)setHostAndPort: (NSString*)host;
-- (void)setPassword: (NSString*)password;
+- (void)setPasswordSecret: (ProtectedSecret*)passwordSecret;
 - (void)setRemoteProtocol: (RemoteProtocol)protocol;
 - (void)setUsername: (NSString*)username;
 - (void)setRdpAudioMode:(int)mode;

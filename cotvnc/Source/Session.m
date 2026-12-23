@@ -17,6 +17,7 @@
  */
 
 #import "Session.h"
+#import "ProtectedSecret.h"
 #import "AppDelegate.h"
 #import "IServerData.h"
 
@@ -147,7 +148,11 @@ enum {
     _companionFullScreenBarControllers = [[NSMutableArray alloc] init];
     [rfbView registerForDraggedTypes:[Session _supportedDragTypes]];
 
-    password = [connection password];
+    if (![server_ rememberPassword]) {
+        _passwordSecret = [[connection passwordSecret] copy];
+    } else {
+        _passwordSecret = nil;
+    }
 
     _reconnectWaiter = nil;
     _reconnectSheetTimer = nil;
@@ -191,6 +196,8 @@ enum {
     [rfbView setFrameBuffer:nil];
     [connection closeConnection];
     connection = nil;
+    [_passwordSecret clear];
+    _passwordSecret = nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 
     [sshTunnel close];
@@ -359,6 +366,8 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     [rfbView setFrameBuffer:nil];
     [connection closeConnection];
     connection = nil;
+    [_passwordSecret clear];
+    _passwordSecret = nil;
     [sshTunnel close];
     sshTunnel = nil;
     [[RFBConnectionManager sharedManager] removeConnection:self];
@@ -469,7 +478,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
                                  message:(NSString *)message
                          defaultUsername:(NSString *)defaultUser
                              outUsername:(NSString **)outUser
-                             outPassword:(NSString **)outPassword
+                       outPasswordSecret:(ProtectedSecret **)outPasswordSecret
                              outRemember:(BOOL *)outRemember
 {
     BOOL canRemember = [server_ respondsToSelector:@selector(setRememberPassword:)];
@@ -531,20 +540,22 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     NSModalResponse response = [alert runModal];
     if (response == NSAlertFirstButtonReturn) {
         if (outUser) *outUser = [[userField stringValue] copy];
-        if (outPassword) *outPassword = [[pwdField stringValue] copy];
+        if (outPasswordSecret) *outPasswordSecret = [ProtectedSecret secretWithString:[pwdField stringValue]];
         if (outRemember) *outRemember = (rememberCheckbox != nil && [rememberCheckbox state] == NSControlStateValueOn);
+        [pwdField setStringValue:@""];
         return YES;
     }
+    [pwdField setStringValue:@""];
     return NO;
 }
 
 - (void)applyRDPCredentialsUsername:(NSString *)user
-                           password:(NSString *)pwd
+                     passwordSecret:(ProtectedSecret *)pwdSecret
                            remember:(BOOL)remember
 {
     username = [user copy];
-    password = [pwd copy];
 
+    BOOL savedToKeychain = NO;
     if ([server_ respondsToSelector:@selector(setRememberPassword:)]) {
         BOOL changed = NO;
         if (user && [user length] > 0 && ![user isEqualToString:[server_ username]]) {
@@ -552,8 +563,9 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
             changed = YES;
         }
         if (remember) {
-            [server_ setPassword:pwd];
+            [server_ setPasswordSecret:pwdSecret];
             [server_ setRememberPassword:YES];
+            savedToKeychain = [server_ rememberPassword];
             changed = YES;
         } else if ([server_ rememberPassword]) {
             [server_ setRememberPassword:NO];
@@ -565,6 +577,9 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
                                                                 object:server_];
         }
     }
+
+    [_passwordSecret clear];
+    _passwordSecret = savedToKeychain ? nil : [pwdSecret copy];
 }
 
 - (void)rdpAuthenticationFailed:(NSString *)aReason lastUsername:(NSString *)lastUser
@@ -583,17 +598,18 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
         ? lastUser
         : ((username && [username length] > 0) ? username : [server_ username]);
     NSString *enteredUser = nil;
-    NSString *enteredPassword = nil;
+    ProtectedSecret *enteredPasswordSecret = nil;
     BOOL remember = NO;
 
     BOOL accepted = [self promptForRDPCredentialsWithTitle:NSLocalizedString(@"AuthenticationFailed", nil)
                                                    message:aReason
                                            defaultUsername:prefillUser
                                                outUsername:&enteredUser
-                                               outPassword:&enteredPassword
+                                         outPasswordSecret:&enteredPasswordSecret
                                                outRemember:&remember];
     if (accepted) {
-        [self applyRDPCredentialsUsername:enteredUser password:enteredPassword remember:remember];
+        [self applyRDPCredentialsUsername:enteredUser passwordSecret:enteredPasswordSecret remember:remember];
+        [enteredPasswordSecret clear];
         [_reconnectReason setStringValue:@""];
         [self beginReconnect];
     } else {
@@ -678,14 +694,20 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 /* User entered new password */
 - (IBAction)reconnectWithNewPassword:(id)sender
 {
-    password = [passwordField stringValue];
-    if ([rememberNewPassword state])
-        [server_ setPassword: password];
+    ProtectedSecret *enteredSecret = [ProtectedSecret secretWithString:[passwordField stringValue]];
+    [passwordField setStringValue:@""];
+
+    BOOL rememberChecked = ([rememberNewPassword state] == NSControlStateValueOn);
+    if (rememberChecked)
+        [server_ setPasswordSecret:enteredSecret];
     if ([server_ respondsToSelector:@selector(setRememberPassword:)]) {
-        [server_ setRememberPassword: [rememberNewPassword state]];
+        [server_ setRememberPassword:rememberChecked];
         [[NSNotificationCenter defaultCenter] postNotificationName:ServerChangeMsg
                                                             object:server_];
     }
+
+    [_passwordSecret clear];
+    _passwordSecret = (rememberChecked && [server_ rememberPassword]) ? nil : [enteredSecret copy];
 
     NSTextField *usernameField = [[passwordSheet contentView] viewWithTag:9999];
     if (usernameField && ![usernameField isHidden]) {
@@ -694,22 +716,24 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
         if (connection) {
             [connection setUsername:username];
         }
-        if ([rememberNewPassword state] && [server_ respondsToSelector:@selector(setUsername:)]) {
+        if (rememberChecked && [server_ respondsToSelector:@selector(setUsername:)]) {
             [server_ setUsername:username];
         }
     }
 
     [_reconnectReason setStringValue:@""];
     if (connection)
-        [connection setPassword:password];
+        [connection setPasswordSecret:enteredSecret];
     else
         [self beginReconnect];
+    [enteredSecret clear];
     [passwordSheet.sheetParent endSheet:passwordSheet];
 }
 
 /* User cancelled chance to enter new password */
 - (IBAction)dontReconnect:(id)sender
 {
+    [passwordField setStringValue:@""];
     [passwordSheet.sheetParent endSheet:passwordSheet];
     [self connectionProblem];
     [self endSession];
@@ -2863,8 +2887,8 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     connection = newConnection;
     if (username)
         [connection setUsername:username];
-    if (password)
-        [connection setPassword:password];
+    if (_passwordSecret)
+        [connection setPasswordSecret:_passwordSecret];
     [connection setSession:self];
     [connection setRfbView:rfbView];
     [connection installMouseMovedTrackingRect];

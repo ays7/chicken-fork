@@ -27,6 +27,7 @@
 #import "KeyEquivalentManager.h"
 #import "ProfileDataManager.h"
 #import "ProfileManager.h"
+#import "ProtectedSecret.h"
 #import "RFBConnectionManager.h"
 #import "ServerBase.h"
 #import "ServerDataManager.h"
@@ -456,11 +457,29 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 
         [username setStringValue:[mServer username] ? [mServer username] : @""];
 
-            /* It's important to do password before rememberPwd so that
-             * the latter will reflect a failure to retrieve the
-             * passsword from the key chain. */
-        [password setStringValue:[mServer password] ? [mServer password] : @""];
-        [rememberPwd setIntValue:[mServer rememberPassword]];
+        BOOL remembersPassword = [mServer rememberPassword];
+        [rememberPwd setIntValue:remembersPassword];
+        if (remembersPassword) {
+            // Never read Keychain passwords into NSSecureTextField on selection;
+            // show a placeholder instead and fetch on-demand when connecting.
+            [password setStringValue:@""];
+            BOOL hasSaved = [mServer respondsToSelector:@selector(hasSavedKeychainPassword)]
+                ? [mServer hasSavedKeychainPassword]
+                : YES;
+            [[password cell] setPlaceholderString:hasSaved
+                ? NSLocalizedString(@"SavedInKeychainPlaceholder", nil)
+                : @""];
+        } else {
+            [[password cell] setPlaceholderString:@""];
+            ProtectedSecret *pwdSecret = [mServer passwordSecret];
+            if (pwdSecret && ![pwdSecret isEmpty]) {
+                [pwdSecret withString:^(NSString *plaintext) {
+                    [self->password setStringValue:plaintext];
+                }];
+            } else {
+                [password setStringValue:@""];
+            }
+        }
         [shared setIntValue:[mServer shared]];
 
 		[viewOnly setIntValue:[mServer viewOnly]];
@@ -544,6 +563,7 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
         [username setStringValue:@""];
 		[hostName setStringValue:@""];
 		[password setStringValue:@""];
+		[[password cell] setPlaceholderString:@""];
 		[rememberPwd setIntValue:0];
 		[display setStringValue:@""];
 		[shared setIntValue:0];
@@ -764,15 +784,22 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 - (IBAction)passwordChanged:(id)sender
 {
     if ([mServer doYouSupport:EDIT_PASSWORD]) {
-        NSString    *str = [sender stringValue];
+        NSString *str = [sender stringValue];
 
-        if ([str length] > 0 || [rememberPwd state])
-            [mServer setPassword:str];
-        else {
+        if ([str length] > 0) {
+            ProtectedSecret *secret = [ProtectedSecret secretWithString:str];
+            [mServer setPasswordSecret:secret];
+            if ([mServer rememberPassword]) {
+                [sender setStringValue:@""];
+                [[password cell] setPlaceholderString:NSLocalizedString(@"SavedInKeychainPlaceholder", nil)];
+            } else {
+                [[password cell] setPlaceholderString:@""];
+            }
+        } else if (![rememberPwd state]) {
             /* Treat blank, non-saved password as no password: this means
              * that we'll prompt for a password if one is required, rather
              * than trying the empty string and presumably failing. */
-            [mServer setPassword:nil];
+            [mServer setPasswordSecret:nil];
         }
     }
 }
@@ -782,8 +809,27 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 {
 	if( nil != mServer )
 	{
-        if ([mServer respondsToSelector:@selector(setRememberPassword:)])
-            [mServer setRememberPassword:[sender state]];
+        if ([mServer respondsToSelector:@selector(setRememberPassword:)]) {
+            BOOL remember = ([sender state] == NSControlStateValueOn);
+            if (remember) {
+                NSString *typed = [password stringValue];
+                if ([typed length] > 0) {
+                    [mServer setPasswordSecret:[ProtectedSecret secretWithString:typed]];
+                }
+            }
+            [mServer setRememberPassword:remember];
+            if (remember && [mServer rememberPassword]) {
+                [password setStringValue:@""];
+                BOOL hasSaved = [mServer respondsToSelector:@selector(hasSavedKeychainPassword)]
+                    ? [mServer hasSavedKeychainPassword]
+                    : YES;
+                [[password cell] setPlaceholderString:hasSaved
+                    ? NSLocalizedString(@"SavedInKeychainPlaceholder", nil)
+                    : @""];
+            } else {
+                [[password cell] setPlaceholderString:@""];
+            }
+        }
 	}
 }
 
@@ -1082,10 +1128,15 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     }
     if ([mServer doYouSupport:EDIT_PASSWORD]) {
         NSString *pwd = [password stringValue];
-        if ([pwd length] > 0 || [rememberPwd state])
-            [mServer setPassword:pwd];
-        else
-            [mServer setPassword:nil];
+        if ([pwd length] > 0) {
+            [mServer setPasswordSecret:[ProtectedSecret secretWithString:pwd]];
+            if ([mServer rememberPassword]) {
+                [password setStringValue:@""];
+                [[password cell] setPlaceholderString:NSLocalizedString(@"SavedInKeychainPlaceholder", nil)];
+            }
+        } else if (![rememberPwd state]) {
+            [mServer setPasswordSecret:nil];
+        }
     }
 
     saveCheckboxWasVisible = !removedSaveCheckbox;
@@ -1126,8 +1177,10 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 
 - (void)connectionSucceeded: (id<RemoteConnection>)theConnection
 {
-    if ([mServer remoteProtocol] != RemoteProtocolRDP && ![mServer rememberPassword])
-        [mServer setPassword: nil];
+    if ([mServer remoteProtocol] != RemoteProtocolRDP && ![mServer rememberPassword]) {
+        [mServer setPasswordSecret:nil];
+        [password setStringValue:@""];
+    }
     [[RFBConnectionManager sharedManager] successfulConnection:theConnection];
 
     [superController connectionDone];

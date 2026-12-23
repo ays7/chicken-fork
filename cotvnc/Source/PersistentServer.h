@@ -34,6 +34,7 @@
 - (NSMutableDictionary *)propertyDict;
 
 - (BOOL)rememberPassword;
+- (BOOL)hasSavedKeychainPassword;
 
 - (void)setName: (NSString *)name;
 - (void)setRememberPassword: (BOOL)rememberPassword;

@@ -5,6 +5,8 @@
 
 #import <Foundation/Foundation.h>
 
+@class ProtectedSecret;
+
 NS_ASSUME_NONNULL_BEGIN
 
 @interface ARDAuthResult : NSObject
@@ -25,10 +27,10 @@ NS_ASSUME_NONNULL_BEGIN
                                                         prime:(NSData *)prime
                                                       peerKey:(NSData *)peerKey
                                                      username:(NSString *)username
-                                                     password:(NSString *)password;
+                                               passwordSecret:(ProtectedSecret *)passwordSecret;
 
 + (nullable NSData *)encryptCredentialsBlockWithUsername:(NSString *)username
-                                                password:(NSString *)password
+                                          passwordSecret:(ProtectedSecret *)passwordSecret
                                                 loginKey:(NSData *)loginKey;
 
 @end

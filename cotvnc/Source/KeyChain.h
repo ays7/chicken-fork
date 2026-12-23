@@ -9,13 +9,16 @@
 
 #import <Foundation/Foundation.h>
 
+@class ProtectedSecret;
+
 @interface KeyChain : NSObject {
 }
 
 + (KeyChain*)defaultKeyChain;
 
-- (BOOL)setGenericPassword:(NSString*)password forService:(NSString*)service account:(NSString*)account;
-- (NSString*)genericPasswordForService:(NSString*)service account:(NSString*)account;
+- (BOOL)setGenericSecret:(ProtectedSecret *)secret forService:(NSString *)service account:(NSString *)account;
+- (ProtectedSecret *)genericSecretForService:(NSString *)service account:(NSString *)account;
+- (BOOL)hasGenericPasswordForService:(NSString *)service account:(NSString *)account;
 - (void)removeGenericPasswordForService:(NSString *)service account:(NSString*)account;
 
 @end

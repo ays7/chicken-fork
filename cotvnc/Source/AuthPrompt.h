@@ -19,10 +19,12 @@
 
 #import <AppKit/AppKit.h>
 
+@class ProtectedSecret;
+
 @protocol AuthPromptDelegate <NSObject>
 
 - (void)authCancelled;
-- (void)authPasswordEntered:(NSString *)password;
+- (void)authPasswordEntered:(ProtectedSecret *)passwordSecret;
 
 @end
 

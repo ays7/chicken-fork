@@ -7,6 +7,7 @@
 //
 
 #import "AppDelegate.h"
+#import "ProtectedSecret.h"
 #import "debug.h"
 #import "KeyEquivalentManager.h"
 #import "PrefController.h"
@@ -404,9 +405,10 @@
             {
                 if (!user || [user length] == 0 || [[s username] isEqualToString:[server username]])
                 {
-                    if ([s password] && [[s password] length] > 0)
+                    ProtectedSecret *savedSecret = [s passwordSecret];
+                    if (savedSecret && ![savedSecret isEmpty])
                     {
-                        [server setPassword:[s password]];
+                        [server setPasswordSecret:savedSecret];
                     }
                     if ([s profile])
                     {

@@ -11,6 +11,7 @@
 
 @class ClipboardSnapshot;
 @class EventFilter;
+@class ProtectedSecret;
 @class RDPFrameBuffer;
 @class Session;
 @class RFBView;
@@ -31,7 +32,7 @@ typedef NS_ENUM(NSInteger, RDPDisconnectDisposition) {
     RDPFrameBuffer *frameBuffer;
     EventFilter *_eventFilter;
     SshTunnel *sshTunnel;
-    NSString *password;
+    ProtectedSecret *_passwordSecret;
     NSString *username;
     NSFileHandle *socketHandler;
 

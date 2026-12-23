@@ -18,6 +18,7 @@
 
 #import "KeyChain.h"
 #import "RFBConnectionManager.h"
+#import "ProtectedSecret.h"
 #import "RFBConnection.h"
 #import "AppDelegate.h"
 #import "CommandLineConnection.h"
@@ -211,7 +212,8 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 			} 
 			else
 			{
-				[cmdlineServer setPassword: [NSString stringWithUTF8String:decrypted_password]];
+				[cmdlineServer setPasswordSecret:[ProtectedSecret secretWithUTF8Bytes:decrypted_password length:strlen(decrypted_password)]];
+				memset_s(decrypted_password, 9, 0, 9);
 				free(decrypted_password);
 			}
 		}
@@ -300,7 +302,7 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
                         if ([url user])
                             [cmdlineServer setUsername:[[url user] stringByRemovingPercentEncoding]];
                         if ([url password])
-                            [cmdlineServer setPassword:[url password]];
+                            [cmdlineServer setPasswordSecret:[ProtectedSecret secretWithString:[url password]]];
                     }
                     else
                     {
@@ -318,7 +320,7 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
                         if ([url user])
                             [cmdlineServer setUsername:[[url user] stringByRemovingPercentEncoding]];
                         if ([url password])
-                            [cmdlineServer setPassword:[url password]];
+                            [cmdlineServer setPasswordSecret:[ProtectedSecret secretWithString:[url password]]];
                     }
                     else
                     {
@@ -337,7 +339,7 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
                         if ([url user])
                             [cmdlineServer setUsername:[[url user] stringByRemovingPercentEncoding]];
                         if ([url password])
-                            [cmdlineServer setPassword:[url password]];
+                            [cmdlineServer setPasswordSecret:[ProtectedSecret secretWithString:[url password]]];
                     }
                     else
                     {

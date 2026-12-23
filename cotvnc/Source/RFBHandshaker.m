@@ -19,6 +19,7 @@
  */
 
 #import "RFBHandshaker.h"
+#import "ProtectedSecret.h"
 #import "RFBServerInitReader.h"
 #import "CARD8Reader.h"
 #import "CARD16Reader.h"
@@ -127,9 +128,9 @@
 			case 30: {
 				DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] Selected Security Type: ARD (30). Checking credentials...", connection, [connection fileDescriptor]);
 				[connection setIsAppleServer:YES];
-				if ([connection username] == nil || [connection password] == nil) {
+				if ([connection username] == nil || [connection passwordSecret] == nil) {
 					DiagnosticLog(DiagnosticLogLevelBasic, @"Missing credentials for ARD (user=%@, pass=%@). Prompting user before starting DH exchange...",
-						[connection username] ? @"set" : @"nil", [connection password] ? @"set" : @"nil");
+						[connection username] ? @"set" : @"nil", [connection passwordSecret] ? @"set" : @"nil");
 					waitingForArdCredentials = YES;
 					[connection promptForUsernameAndPassword];
 					return;
@@ -198,10 +199,10 @@
 - (void)performArdAuth
 {
     NSString *user = [connection username];
-    NSString *pass = [connection password];
+    ProtectedSecret *passSecret = [[connection passwordSecret] copy];
 
-    if (user == nil || pass == nil) {
-        DiagnosticLog(DiagnosticLogLevelBasic, @"Missing credentials (user=%@, pass=%@). Prompting user...", user ? @"set" : @"nil", pass ? @"set" : @"nil");
+    if (user == nil || passSecret == nil) {
+        DiagnosticLog(DiagnosticLogLevelBasic, @"Missing credentials (user=%@, pass=%@). Prompting user...", user ? @"set" : @"nil", passSecret ? @"set" : @"nil");
         waitingForArdCredentials = YES;
         [connection promptForUsernameAndPassword];
         return;
@@ -218,7 +219,8 @@
                                                                            prime:prime
                                                                          peerKey:peer
                                                                         username:user
-                                                                        password:pass];
+                                                                  passwordSecret:passSecret];
+        [passSecret clear];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!result) {
                 DiagnosticLog(DiagnosticLogLevelBasic, @"ARDAuthHelper performDiffieHellman returned nil (calculation failed).");
@@ -268,7 +270,8 @@
 {
     unsigned char bytes[CHALLENGESIZE];
 
-    if ([connection password] == nil) {
+    ProtectedSecret *passSecret = [connection passwordSecret];
+    if (passSecret == nil) {
         [connection promptForPassword];
         /* Note that theChallenge uses strictly temporary memory, so we can't
          * just retain, we have to copy. */
@@ -277,7 +280,11 @@
     }
 
     [theChallenge getBytes:bytes length:CHALLENGESIZE];
-    vncEncryptBytes(bytes, (char*)[[connection password] UTF8String]);
+    unsigned char *bytesPtr = bytes;
+    [passSecret withUTF8Bytes:^(const char *utf8Pass, size_t length) {
+        (void)length;
+        vncEncryptBytes(bytesPtr, (char *)utf8Pass);
+    }];
     [connection writeBytes:bytes length:CHALLENGESIZE];
     [connection setReader:authResultReader];
     triedPassword = YES;
@@ -409,7 +416,7 @@
         if (selectedCommand == ARDSessionSelectCommandLogInAsSelf) {
             NSData *loginKey = [conn ardLoginKey];
             sealedCreds = [ARDAuthHelper encryptCredentialsBlockWithUsername:([conn username] ?: @"")
-                                                                    password:([conn password] ?: @"")
+                                                              passwordSecret:([conn passwordSecret] ?: [ProtectedSecret emptySecret])
                                                                     loginKey:loginKey];
             if (!sealedCreds) {
                 [conn terminateConnection:NSLocalizedString(@"AuthenticationFailed", nil)];

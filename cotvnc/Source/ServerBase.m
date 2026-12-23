@@ -24,6 +24,7 @@
 #import "KeyEquivalent.h"
 #import "ProfileManager.h"
 #import "ProfileDataManager.h"
+#import "ProtectedSecret.h"
 
 #import <Foundation/Foundation.h>
 
@@ -41,7 +42,7 @@
 	if( self = [super init] )
 	{
         _host = @"";
-        _password = nil;
+        _passwordSecret = nil;
         _port = 5900;
         _shared = NO;
         _fullscreen = NO;
@@ -75,6 +76,7 @@
 
 - (void)dealloc
 {
+	[_passwordSecret clear];
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -93,9 +95,9 @@
 	return _host;
 }
 
-- (NSString*)password
+- (ProtectedSecret*)passwordSecret
 {
-    return _password;
+    return _passwordSecret;
 }
 
 - (RemoteProtocol)remoteProtocol
@@ -299,9 +301,12 @@
         return NO;
 }
 
-- (void)setPassword: (NSString*)password
+- (void)setPasswordSecret: (ProtectedSecret*)passwordSecret
 {
-    _password = password;
+    if (_passwordSecret != passwordSecret) {
+        [_passwordSecret clear];
+        _passwordSecret = [passwordSecret copy];
+    }
 }
 
 - (void)setDisplay: (int)display
@@ -520,7 +525,7 @@
 {
     [self setHost:[server host]];
     [self setPort:[server port]];
-	[self setPassword:[server password]];
+	[self setPasswordSecret:[server passwordSecret]];
     [self setRemoteProtocol:[server remoteProtocol]];
     [self setUsername:[server username]];
     _shared = [server shared];

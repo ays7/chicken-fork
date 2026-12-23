@@ -6,6 +6,7 @@
 //
 
 #import "ARDAuthHelper.h"
+#import "ProtectedSecret.h"
 #import "debug.h"
 #import <CommonCrypto/CommonCryptor.h>
 #import <Security/SecRandom.h>
@@ -49,7 +50,7 @@
                                                         prime:(NSData *)prime
                                                       peerKey:(NSData *)peerKey
                                                      username:(NSString *)username
-                                                     password:(NSString *)password
+                                               passwordSecret:(ProtectedSecret *)passwordSecret
 {
     int keyLength = (int)[prime length];
     if (keyLength <= 0 || [generator length] == 0 || [peerKey length] == 0) {
@@ -128,7 +129,7 @@
     OPENSSL_cleanse(aesKey, sizeof(aesKey));
 
     NSData *ciphertextData = [self encryptCredentialsBlockWithUsername:username
-                                                              password:password
+                                                        passwordSecret:passwordSecret
                                                               loginKey:loginKeyData];
     if (!ciphertextData) {
         return nil;
@@ -141,7 +142,7 @@
 }
 
 + (nullable NSData *)encryptCredentialsBlockWithUsername:(NSString *)username
-                                                password:(NSString *)password
+                                          passwordSecret:(ProtectedSecret *)passwordSecret
                                                 loginKey:(NSData *)loginKey
 {
     if ([loginKey length] != kCCKeySizeAES128) {
@@ -156,18 +157,23 @@
 
     NSCharacterSet *ws = [NSCharacterSet whitespaceAndNewlineCharacterSet];
     NSString *cleanUser = [username stringByTrimmingCharactersInSet:ws];
-    NSString *cleanPass = [password stringByTrimmingCharactersInSet:ws];
-
     NSData *userUtf8 = [cleanUser dataUsingEncoding:NSUTF8StringEncoding];
-    NSData *passUtf8 = [cleanPass dataUsingEncoding:NSUTF8StringEncoding];
     size_t userLen = MIN((size_t)[userUtf8 length], (size_t)63);
-    size_t passLen = MIN((size_t)[passUtf8 length], (size_t)63);
-
     if (userLen > 0) memcpy(creds, [userUtf8 bytes], userLen);
     creds[userLen] = 0;
 
-    if (passLen > 0) memcpy(creds + 64, [passUtf8 bytes], passLen);
-    creds[64 + passLen] = 0;
+    __block uint8_t *credsPtr = creds;
+    if (passwordSecret && ![passwordSecret isEmpty]) {
+        [passwordSecret withString:^(NSString *plaintext) {
+            NSString *cleanPass = [plaintext stringByTrimmingCharactersInSet:ws];
+            NSData *passUtf8 = [cleanPass dataUsingEncoding:NSUTF8StringEncoding];
+            size_t passLen = MIN((size_t)[passUtf8 length], (size_t)63);
+            if (passLen > 0) memcpy(credsPtr + 64, [passUtf8 bytes], passLen);
+            credsPtr[64 + passLen] = 0;
+        }];
+    } else {
+        creds[64] = 0;
+    }
 
     uint8_t ciphertext[128];
     size_t outLen = 0;

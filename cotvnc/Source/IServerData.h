@@ -53,6 +53,7 @@ typedef NS_ENUM(NSInteger, ARDDisplayMode) {
 };
 
 @class Profile;
+@class ProtectedSecret;
 
 @protocol ServerDelegate
 
@@ -67,7 +68,7 @@ typedef NS_ENUM(NSInteger, ARDDisplayMode) {
 
 - (NSString*)name;
 - (NSString*)host;
-- (NSString*)password;
+- (ProtectedSecret*)passwordSecret;
 - (bool)rememberPassword;
 - (int)port;
 - (bool)shared;
@@ -88,7 +89,7 @@ typedef NS_ENUM(NSInteger, ARDDisplayMode) {
 
 - (void)setHost: (NSString*)host;
 - (BOOL)setHostAndPort: (NSString*)host;
-- (void)setPassword: (NSString*)password;
+- (void)setPasswordSecret: (ProtectedSecret*)passwordSecret;
 - (void)setRemoteProtocol: (RemoteProtocol)protocol;
 - (void)setUsername: (NSString*)username;
 - (void)setDisplay: (int)display;
@@ -106,6 +107,7 @@ typedef NS_ENUM(NSInteger, ARDDisplayMode) {
 
 @optional
 - (void)setRememberPassword: (BOOL)rememberPassword;
+- (BOOL)hasSavedKeychainPassword;
 - (int)rdpAudioMode;
 - (void)setRdpAudioMode:(int)mode;
 - (BOOL)rdpRedirectClipboard;

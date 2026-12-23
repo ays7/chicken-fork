@@ -17,6 +17,7 @@
  */
 
 #import "RFBConnection.h"
+#import "ProtectedSecret.h"
 #import "PowerPacingMath.h"
 #import "ScrollWheelMath.h"
 #import <zlib.h>
@@ -92,7 +93,7 @@
         currentReader = nil;
 
         server_ = server;
-        password = [server password];
+        _passwordSecret = [[server passwordSecret] copy];
         if ([server respondsToSelector:@selector(username)] && [[server username] length] > 0)
             username = [server username];
         
@@ -149,6 +150,8 @@
 
 - (void)dealloc
 {
+    [_passwordSecret clear];
+    _passwordSecret = nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 
     if (socketHandler) {
@@ -186,6 +189,8 @@
     [_ardMediaSession stop];
     _ardMediaSession = nil;
     [rfbView clearVideoPixelBuffer];
+    [_passwordSecret clear];
+    _passwordSecret = nil;
     _ardRecordLayer = nil;
     _ardLoginKey = nil;
     _ardDisplayLayout = nil;
@@ -221,9 +226,10 @@
     session = aSession;
 }
 
-- (void)setPassword:(NSString *)aPassword
+- (void)setPasswordSecret:(ProtectedSecret *)aPasswordSecret
 {
-    password = aPassword;
+    [_passwordSecret clear];
+    _passwordSecret = [aPasswordSecret copy];
     
     [handshaker gotPassword];
 }
@@ -371,6 +377,10 @@
 - (void)start:(ServerInitMessage*)info
 {
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBConnection start: Starting RFB session post-handshake...", self, [self fileDescriptor]);
+
+    // Handshake and any ARD Session Select are complete; scrub connection-level password secret.
+    [_passwordSecret clear];
+    _passwordSecret = nil;
 
     _serverSupportsEncryption = _negotiatedApple889 &&
                                 [info hasAppleExtendedInit] &&
@@ -577,9 +587,9 @@
     [self writeSetDesktopSize:targetPt];
 }
 
-- (NSString*)password
+- (ProtectedSecret*)passwordSecret
 {
-    return password;
+    return _passwordSecret;
 }
 
 - (BOOL)connectShared

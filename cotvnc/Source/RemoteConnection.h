@@ -11,6 +11,7 @@
 @class EventFilter;
 @class FrameBuffer;
 @class Profile;
+@class ProtectedSecret;
 @class RFBView;
 @class ServerBase;
 @class Session;
@@ -20,7 +21,7 @@
 
 - (id<IServerData>)server;
 - (SshTunnel *)sshTunnel;
-- (NSString *)password;
+- (ProtectedSecret *)passwordSecret;
 - (NSString *)username;
 - (Profile *)profile;
 - (EventFilter *)eventFilter;
@@ -30,7 +31,7 @@
 - (void)setSession:(Session *)session;
 - (void)setRfbView:(RFBView *)view;
 - (void)setUsername:(NSString *)username;
-- (void)setPassword:(NSString *)password;
+- (void)setPasswordSecret:(ProtectedSecret *)passwordSecret;
 - (void)setSshTunnel:(SshTunnel *)tunnel;
 
 - (void)closeConnection;

@@ -188,6 +188,8 @@
 		DAEB76F21232AE3500002E6A /* Keymap.m in Sources */ = {isa = PBXBuildFile; fileRef = DAEB76F11232AE3400002E6A /* Keymap.m */; };
 		DFAFAAC6195AD8BED800FFDD /* ARDAuthHelper.m in Sources */ = {isa = PBXBuildFile; fileRef = 08FCC87C3C375F339D2C3853 /* ARDAuthHelper.m */; };
 		D15C00010000000000000006 /* ARDAuthHelper.h in Headers */ = {isa = PBXBuildFile; fileRef = D15C00020000000000000006 /* ARDAuthHelper.h */; };
+		D15C00010000000000000007 /* ProtectedSecret.h in Headers */ = {isa = PBXBuildFile; fileRef = D15C00020000000000000007 /* ProtectedSecret.h */; };
+		D15C00010000000000000008 /* ProtectedSecret.m in Sources */ = {isa = PBXBuildFile; fileRef = D15C00020000000000000008 /* ProtectedSecret.m */; };
 		A1D000030000000000000001 /* ARDDisplayConfiguration.m in Sources */ = {isa = PBXBuildFile; fileRef = A1D000040000000000000001 /* ARDDisplayConfiguration.m */; };
 		A1D000010000000000000001 /* ARDDisplayConfiguration.h in Headers */ = {isa = PBXBuildFile; fileRef = A1D000020000000000000001 /* ARDDisplayConfiguration.h */; };
 		A1D000030000000000000002 /* ARDDisplayLayout.m in Sources */ = {isa = PBXBuildFile; fileRef = A1D000040000000000000002 /* ARDDisplayLayout.m */; };
@@ -270,6 +272,8 @@
 /* Begin PBXFileReference section */
 		08FCC87C3C375F339D2C3853 /* ARDAuthHelper.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = ARDAuthHelper.m; sourceTree = "<group>"; };
 		D15C00020000000000000006 /* ARDAuthHelper.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ARDAuthHelper.h; sourceTree = "<group>"; };
+		D15C00020000000000000007 /* ProtectedSecret.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ProtectedSecret.h; sourceTree = "<group>"; };
+		D15C00020000000000000008 /* ProtectedSecret.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = ProtectedSecret.m; sourceTree = "<group>"; };
 		A1D000040000000000000001 /* ARDDisplayConfiguration.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = ARDDisplayConfiguration.m; sourceTree = "<group>"; };
 		A1D000020000000000000001 /* ARDDisplayConfiguration.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ARDDisplayConfiguration.h; sourceTree = "<group>"; };
 		A1D000040000000000000002 /* ARDDisplayLayout.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = ARDDisplayLayout.m; sourceTree = "<group>"; };
@@ -768,6 +772,8 @@
 			children = (
 				D15C00020000000000000006 /* ARDAuthHelper.h */,
 				08FCC87C3C375F339D2C3853 /* ARDAuthHelper.m */,
+				D15C00020000000000000007 /* ProtectedSecret.h */,
+				D15C00020000000000000008 /* ProtectedSecret.m */,
 				A1D000020000000000000001 /* ARDDisplayConfiguration.h */,
 				A1D000040000000000000001 /* ARDDisplayConfiguration.m */,
 				A1D000020000000000000002 /* ARDDisplayLayout.h */,
@@ -993,6 +999,7 @@
 				7FFA8FEB062BA6330008D381 /* ServerBase.h in Headers */,
 				7FB6A8D1068AB5E3005E5E49 /* ServerFromRendezvous.h in Headers */,
 				D15C00010000000000000006 /* ARDAuthHelper.h in Headers */,
+				D15C00010000000000000007 /* ProtectedSecret.h in Headers */,
 				A1D000010000000000000001 /* ARDDisplayConfiguration.h in Headers */,
 				A1D000010000000000000002 /* ARDDisplayLayout.h in Headers */,
 				A1D000010000000000000003 /* ARDMiscStatusReader.h in Headers */,
@@ -1147,6 +1154,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				DFAFAAC6195AD8BED800FFDD /* ARDAuthHelper.m in Sources */,
+				D15C00010000000000000008 /* ProtectedSecret.m in Sources */,
 				A1D000030000000000000001 /* ARDDisplayConfiguration.m in Sources */,
 				A1D000030000000000000002 /* ARDDisplayLayout.m in Sources */,
 				A1D000030000000000000003 /* ARDMiscStatusReader.m in Sources */,

@@ -24,6 +24,7 @@
 @protocol IServerData;
 
 @class FullScreenControlBarController;
+@class ProtectedSecret;
 @class RFBView;
 @class SshTunnel;
 
@@ -44,7 +45,7 @@ ConnectionWaiterDelegate>
     IBOutlet NSWindow    *window;
     id<IServerData> server_;
     NSString        *username;
-    NSString        *password;
+    ProtectedSecret *_passwordSecret;
     SshTunnel       *sshTunnel;
 
     id      scrollView;
@@ -120,10 +121,10 @@ ConnectionWaiterDelegate>
                                  message:(NSString *)message
                          defaultUsername:(NSString *)defaultUser
                              outUsername:(NSString **)outUser
-                             outPassword:(NSString **)outPassword
+                       outPasswordSecret:(ProtectedSecret **)outPasswordSecret
                              outRemember:(BOOL *)outRemember;
 - (void)applyRDPCredentialsUsername:(NSString *)user
-                           password:(NSString *)pwd
+                     passwordSecret:(ProtectedSecret *)pwdSecret
                            remember:(BOOL)remember;
 - (void)rdpAuthenticationFailed:(NSString *)aReason lastUsername:(NSString *)lastUser;
 - (void)rdpAuthenticationCancelled;
