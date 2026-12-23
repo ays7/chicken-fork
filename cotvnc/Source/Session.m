@@ -2372,13 +2372,41 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
 /* Window delegate methods */
 
+- (BOOL)_isSessionKey
+{
+    BOOL isKey = (window && [window isKeyWindow]);
+    if (!isKey && [self isInMultiMonitorFullScreen] && [NSApp isActive] && [_companionWindows containsObject:[NSApp keyWindow]]) {
+        isKey = YES;
+    }
+    return isKey;
+}
+
+- (BOOL)_isSessionVisible
+{
+    if (!window || [window isMiniaturized]) {
+        return NO;
+    }
+    if (([window occlusionState] & NSWindowOcclusionStateVisible) != 0) {
+        return YES;
+    }
+    if ([self isInMultiMonitorFullScreen]) {
+        for (NSWindow *cw in _companionWindows) {
+            if (![cw isMiniaturized] && (([cw occlusionState] & NSWindowOcclusionStateVisible) != 0)) {
+                return YES;
+            }
+        }
+    }
+    return [self _isSessionKey];
+}
+
 - (void)windowDidChangeOcclusionState:(NSNotification *)aNotification
 {
-    if ([aNotification object] && [aNotification object] != window) {
+    id obj = [aNotification object];
+    if (obj && obj != window && ![_companionWindows containsObject:obj]) {
         return;
     }
-    BOOL isVisible = window && ![window isMiniaturized] && (([window occlusionState] & NSWindowOcclusionStateVisible) != 0);
-    BOOL isKey = [window isKeyWindow];
+    BOOL isKey = [self _isSessionKey];
+    BOOL isVisible = [self _isSessionVisible];
 
     [self refreshPowerPolicy];
 
@@ -2485,6 +2513,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 - (void)windowDidEndLiveResize:(NSNotification *)aNotification
 {
     [self saveCurrentWindowFrame];
+    [self refreshPowerPolicy];
     if ([connection serverSupportsSetDesktopSize] && ![self viewOnly]) {
         [scrollView setHasHorizontalScroller:NO];
         [scrollView setHasVerticalScroller:NO];
@@ -2532,6 +2561,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 {
     _enteringInitialFullscreen = NO;
     _inFullScreenTransition = NO;
+    [self refreshPowerPolicy];
     if ([self useAllScreensActive]) {
         [self showCompanionWindows];
         if (!_fullScreenBarController) {
@@ -2567,6 +2597,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 {
     _enteringInitialFullscreen = NO;
     _inFullScreenTransition = NO;
+    [self refreshPowerPolicy];
     [self _detachAllFullScreenBars];
     [self hideCompanionWindows];
     [self _updateWindowAspectRatioConstraint];
@@ -2588,6 +2619,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 {
     _enteringInitialFullscreen = NO;
     _inFullScreenTransition = NO;
+    [self refreshPowerPolicy];
     [self _detachAllFullScreenBars];
     [self hideCompanionWindows];
     [self _updateWindowAspectRatioConstraint];
@@ -2604,6 +2636,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     // and causing it to hit a wall when dragged across monitors.
     // Instead, save the current frame for the new screen.
     [self saveCurrentWindowFrame];
+    [self refreshPowerPolicy];
     if (window && (([window styleMask] & NSWindowStyleMaskFullScreen) != 0)) {
         [self _repositionAllFullScreenBars];
     }
@@ -2626,9 +2659,8 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
 - (void)windowDidBecomeKey:(NSNotification *)aNotification
 {
-    // Only install mouse tracking and update frame rate if window is actually visible
-    BOOL isVisible = window && ![window isMiniaturized] && (([window occlusionState] & NSWindowOcclusionStateVisible) != 0);
-    if (isVisible) {
+    // A key, non-miniaturized window is active even if AppKit hasn't updated occlusionState yet.
+    if (window && ![window isMiniaturized]) {
         [connection installMouseMovedTrackingRect];
     }
     [self refreshPowerPolicy];
@@ -2702,11 +2734,8 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     }
     PrefController *prefs = [PrefController sharedController];
     BOOL lowPower = [prefs isLowPowerModeEffective];
-    BOOL isHidden = (!window || [window isMiniaturized] || (([window occlusionState] & NSWindowOcclusionStateVisible) == 0));
-    BOOL isKey = (window && [window isKeyWindow]);
-    if (!isKey && [self isInMultiMonitorFullScreen] && [NSApp isActive] && [_companionWindows containsObject:[NSApp keyWindow]]) {
-        isKey = YES;
-    }
+    BOOL isKey = [self _isSessionKey];
+    BOOL isHidden = ![self _isSessionVisible];
 
     float baseInterval = isKey ? [prefs frontFrameBufferUpdateSeconds] : [prefs otherFrameBufferUpdateSeconds];
     float lowPowerFloor = isKey ? [prefs lowPowerFrontFrameInterval] : [prefs lowPowerOtherFrameInterval];

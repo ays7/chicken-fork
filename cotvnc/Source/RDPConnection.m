@@ -114,10 +114,26 @@ enum {
     kChickenClipFormatImageBMP   = 0xD014,
 };
 
+static int64_t rdp_diag_now_ms(void)
+{
+    return (int64_t)(CFAbsoluteTimeGetCurrent() * 1000.0);
+}
+
+static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t intervalMs)
+{
+    int64_t prev = __atomic_load_n(lastMs, __ATOMIC_RELAXED);
+    if (prev > 0 && (nowMs - prev) < intervalMs)
+        return NO;
+    return __atomic_compare_exchange_n(lastMs, &prev, nowMs, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+}
+
 @interface RDPConnection ()
 {
     NSLock *inputLock;
     RDPFrameAckQueue _frameAckQueue;
+    int64_t _lastPausedRecoverCheckMs;
+    int64_t _lastInputFailLogMs;
+    int64_t _lastAckFailLogMs;
 }
 - (void)threadMain:(id)arg;
 - (void)setupCliprdr:(CliprdrClientContext *)cliprdr;
@@ -136,6 +152,10 @@ enum {
 - (BOOL)handleSurfaceFrameAcknowledge:(UINT32)frameId context:(rdpContext *)ctx;
 - (void)notePaintCompletedOnWorkerThread;
 - (void)_flushPendingMouseMove;
+- (void)_recordInputFailureLocked:(rdpContext *)ctx action:(const char *)action;
+- (void)_noteChannelConnected:(const char *)name;
+- (void)_noteChannelDisconnected:(const char *)name;
+- (void)_recoverPausedDisplayIfNeeded;
 @end
 
 @implementation RDPConnection
@@ -946,17 +966,62 @@ enum {
     }
 }
 
+- (void)_recordInputFailureLocked:(rdpContext *)ctx action:(const char *)action
+{
+    int64_t nowMs = rdp_diag_now_ms();
+    if (rdp_diag_should_log(&_lastInputFailLogMs, nowMs, 2000))
+    {
+        uint32_t err = ctx ? freerdp_get_last_error(ctx) : 0;
+        const char *errName = err ? freerdp_get_last_error_name(err) : "none";
+        NSLog(@"[RDPConnection] Input send failed: action=%s lastErr=0x%08X [%s] connected=%d shouldStop=%d",
+              action ? action : "unknown", err, errName ? errName : "none",
+              isConnected, shouldStop);
+    }
+}
+
+- (void)_noteChannelConnected:(const char *)name
+{
+    NSLog(@"[RDPConnection] Channel connected: %s", name ? name : "(null)");
+}
+
+- (void)_noteChannelDisconnected:(const char *)name
+{
+    NSLog(@"[RDPConnection] Channel disconnected: %s", name ? name : "(null)");
+}
+
+- (void)_recoverPausedDisplayIfNeeded
+{
+    if (!__atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE))
+        return;
+
+    int64_t nowMs = rdp_diag_now_ms();
+    if (!rdp_diag_should_log(&_lastPausedRecoverCheckMs, nowMs, 500))
+        return;
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->shouldStop || !self->session)
+            return;
+        if (__atomic_load_n(&self->_displayPaused, __ATOMIC_ACQUIRE))
+        {
+            NSLog(@"[RDPConnection] Activity while _displayPaused=YES; requesting session refreshPowerPolicy");
+            [self->session refreshPowerPolicy];
+        }
+    });
+}
+
 - (void)_sendSingleFrameAckLocked:(const RDPPendingFrameAck *)item context:(rdpContext *)ctx
 {
     if (!item || !ctx)
         return;
 
+    BOOL ackOk = TRUE;
+    UINT gfxStatus = CHANNEL_RC_OK;
     if (item->isSurfaceMarker)
     {
         rdpChickenContext *c = (rdpChickenContext *)ctx;
         if (c && c->original_SurfaceFrameAcknowledge)
         {
-            c->original_SurfaceFrameAcknowledge(ctx, item->frameId);
+            ackOk = c->original_SurfaceFrameAcknowledge(ctx, item->frameId);
         }
     }
     else
@@ -969,7 +1034,17 @@ enum {
             ack.queueDepth = QUEUE_DEPTH_UNAVAILABLE;
             ack.frameId = item->frameId;
             ack.totalFramesDecoded = item->totalFramesDecoded;
-            gfx->FrameAcknowledge(gfx, &ack);
+            gfxStatus = gfx->FrameAcknowledge(gfx, &ack);
+            ackOk = (gfxStatus == CHANNEL_RC_OK);
+        }
+    }
+    if (!ackOk)
+    {
+        int64_t nowMs = rdp_diag_now_ms();
+        if (rdp_diag_should_log(&_lastAckFailLogMs, nowMs, 5000))
+        {
+            NSLog(@"[RDPConnection] FrameAck send failed: surfaceMarker=%d frameId=%u totalDecoded=%u status=0x%08X",
+                  item->isSurfaceMarker ? 1 : 0, item->frameId, item->totalFramesDecoded, gfxStatus);
         }
     }
     _lastFrameAckTime = CFAbsoluteTimeGetCurrent();
@@ -1064,7 +1139,11 @@ enum {
     {
         status = c->original_GfxEndFrame(gfx, endFrame);
         if (status != CHANNEL_RC_OK)
+        {
+            NSLog(@"[RDPConnection] original_GfxEndFrame failed: frameId=%u status=0x%08X",
+                  endFrame->frameId, status);
             return status;
+        }
     }
 
     _gfxTotalFramesDecoded++;
@@ -2223,6 +2302,10 @@ enum {
     if (w > 8192) w = 8192;
     if (h > 8192) h = 8192;
 
+    if (__atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE))
+    {
+        [self _recoverPausedDisplayIfNeeded];
+    }
     if (w == (UINT32)currentDesktopSize.width && h == (UINT32)currentDesktopSize.height)
         return;
 
@@ -2277,7 +2360,9 @@ enum {
                 DispClientContext *disp = (DispClientContext *)dispContext;
                 if (disp && disp->SendMonitorLayout)
                 {
-                    disp->SendMonitorLayout(disp, count, layouts);
+                    UINT rc = disp->SendMonitorLayout(disp, count, layouts);
+                    if (rc != CHANNEL_RC_OK)
+                        NSLog(@"[RDPConnection] Multi-monitor SendMonitorLayout failed: rc=0x%08X", rc);
                 }
                 [inputLock unlock];
                 free(layouts);
@@ -2301,6 +2386,10 @@ enum {
     if (h < 200) h = 200;
     if (h > 8192) h = 8192;
 
+    if (__atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE))
+    {
+        [self _recoverPausedDisplayIfNeeded];
+    }
     if (w == (UINT32)currentDesktopSize.width && h == (UINT32)currentDesktopSize.height)
     {
         hasPendingDesktopSize = NO;
@@ -2330,7 +2419,9 @@ enum {
     DispClientContext *disp = (DispClientContext *)dispContext;
     if (disp && disp->SendMonitorLayout)
     {
-        disp->SendMonitorLayout(disp, 1, &layout);
+        UINT rc = disp->SendMonitorLayout(disp, 1, &layout);
+        if (rc != CHANNEL_RC_OK)
+            NSLog(@"[RDPConnection] SendMonitorLayout failed: rc=0x%08X", rc);
     }
     [inputLock unlock];
 
@@ -2365,6 +2456,7 @@ enum {
 {
     if (!isConnected)
         return;
+    [self _recoverPausedDisplayIfNeeded];
     if (__atomic_load_n(&_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE) &&
         !__atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE))
     {
@@ -2680,10 +2772,13 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
         rdpContext *ctx = (rdpContext *)freerdpContext;
         if (ctx && ctx->input)
         {
-            freerdp_input_send_keyboard_event_ex(ctx->input, pressed, NO, (UINT32)scancode);
+            BOOL ok = freerdp_input_send_keyboard_event_ex(ctx->input, pressed, NO, (UINT32)scancode);
+            if (!ok)
+                [self _recordInputFailureLocked:ctx action:"sendKeyCode"];
         }
     }
     [inputLock unlock];
+    [self _recoverPausedDisplayIfNeeded];
 }
 
 - (void)writeBuffer {}
@@ -2747,7 +2842,8 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
         rdpContext *ctx = (rdpContext *)freerdpContext;
         if (ctx && ctx->input)
         {
-            freerdp_input_send_mouse_event(ctx->input, PTR_FLAGS_MOVE, x, y);
+            if (!freerdp_input_send_mouse_event(ctx->input, PTR_FLAGS_MOVE, x, y))
+                [self _recordInputFailureLocked:ctx action:"mouseMove"];
         }
     }
     [inputLock unlock];
@@ -2851,39 +2947,47 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
             if (changed & 1 /* left */)
             {
                 UINT16 flags = PTR_FLAGS_BUTTON1 | ((mask & 1) ? PTR_FLAGS_DOWN : 0);
-                freerdp_input_send_mouse_event(ctx->input, flags, x, y);
+                if (!freerdp_input_send_mouse_event(ctx->input, flags, x, y))
+                    [self _recordInputFailureLocked:ctx action:"mouseButton1"];
             }
             if (changed & 4 /* right */)
             {
                 UINT16 flags = PTR_FLAGS_BUTTON2 | ((mask & 4) ? PTR_FLAGS_DOWN : 0);
-                freerdp_input_send_mouse_event(ctx->input, flags, x, y);
+                if (!freerdp_input_send_mouse_event(ctx->input, flags, x, y))
+                    [self _recordInputFailureLocked:ctx action:"mouseButton2"];
             }
             if (changed & 2 /* middle */)
             {
                 UINT16 flags = PTR_FLAGS_BUTTON3 | ((mask & 2) ? PTR_FLAGS_DOWN : 0);
-                freerdp_input_send_mouse_event(ctx->input, flags, x, y);
+                if (!freerdp_input_send_mouse_event(ctx->input, flags, x, y))
+                    [self _recordInputFailureLocked:ctx action:"mouseButton3"];
             }
             if (mask & 8 /* wheel up */)
             {
-                freerdp_input_send_mouse_event(ctx->input, ScrollEncodeRDPWheelFlags(PTR_FLAGS_WHEEL, 120), x, y);
+                if (!freerdp_input_send_mouse_event(ctx->input, ScrollEncodeRDPWheelFlags(PTR_FLAGS_WHEEL, 120), x, y))
+                    [self _recordInputFailureLocked:ctx action:"mouseWheelUp"];
             }
             if (mask & 16 /* wheel down */)
             {
-                freerdp_input_send_mouse_event(ctx->input, ScrollEncodeRDPWheelFlags(PTR_FLAGS_WHEEL, -120), x, y);
+                if (!freerdp_input_send_mouse_event(ctx->input, ScrollEncodeRDPWheelFlags(PTR_FLAGS_WHEEL, -120), x, y))
+                    [self _recordInputFailureLocked:ctx action:"mouseWheelDown"];
             }
             if (mask & 32 /* wheel left */)
             {
-                freerdp_input_send_mouse_event(ctx->input, ScrollEncodeRDPWheelFlags(PTR_FLAGS_HWHEEL, -120), x, y);
+                if (!freerdp_input_send_mouse_event(ctx->input, ScrollEncodeRDPWheelFlags(PTR_FLAGS_HWHEEL, -120), x, y))
+                    [self _recordInputFailureLocked:ctx action:"mouseHWheelLeft"];
             }
             if (mask & 64 /* wheel right */)
             {
-                freerdp_input_send_mouse_event(ctx->input, ScrollEncodeRDPWheelFlags(PTR_FLAGS_HWHEEL, 120), x, y);
+                if (!freerdp_input_send_mouse_event(ctx->input, ScrollEncodeRDPWheelFlags(PTR_FLAGS_HWHEEL, 120), x, y))
+                    [self _recordInputFailureLocked:ctx action:"mouseHWheelRight"];
             }
         }
     }
     [inputLock unlock];
 
     _pressedButtons = mask;
+    [self _recoverPausedDisplayIfNeeded];
 }
 
 - (void)scrollAt:(NSPoint)thePoint buttons:(unsigned int)mask deltaX:(CGFloat)deltaX deltaY:(CGFloat)deltaY precise:(BOOL)isPrecise
@@ -2892,6 +2996,7 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
     if (!freerdpContext || !isConnected)
         return;
 
+    [self _recoverPausedDisplayIfNeeded];
     [self _flushPendingMouseMove];
 
     UINT16 x = 0;
@@ -3130,18 +3235,21 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
 
                 DWORD vkLookup = extended ? (vk | KBDEXT) : vk;
                 DWORD scancode = GetVirtualScanCodeFromVirtualKeyCode(vkLookup, 4);
-                freerdp_input_send_keyboard_event_ex(ctx->input, pressed, NO, (UINT32)scancode);
+                if (!freerdp_input_send_keyboard_event_ex(ctx->input, pressed, NO, (UINT32)scancode))
+                    [self _recordInputFailureLocked:ctx action:"sendKey"];
             }
             else if (c < 0xF600 || c > 0xF7FF)
             {
                 // Never forward unmapped internal numpad (0xF600-0xF6FF) or
                 // Apple function key Private Use Area (0xF700-0xF7FF) codes as Unicode.
                 UINT16 flags = pressed ? 0 : KBD_FLAGS_RELEASE;
-                freerdp_input_send_unicode_keyboard_event(ctx->input, flags, (UINT16)c);
+                if (!freerdp_input_send_unicode_keyboard_event(ctx->input, flags, (UINT16)c))
+                    [self _recordInputFailureLocked:ctx action:"sendKeyUnicode"];
             }
         }
     }
     [inputLock unlock];
+    [self _recoverPausedDisplayIfNeeded];
 }
 
 - (void)sendModifier:(unsigned int)m pressed:(BOOL)pressed
@@ -3182,7 +3290,8 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
             rdpContext *ctx = (rdpContext *)freerdpContext;
             if (ctx && ctx->input)
             {
-                freerdp_input_send_keyboard_event_ex(ctx->input, pressed, NO, (UINT32)scancode);
+                if (!freerdp_input_send_keyboard_event_ex(ctx->input, pressed, NO, (UINT32)scancode))
+                    [self _recordInputFailureLocked:ctx action:"sendModifier"];
             }
         }
         [inputLock unlock];
@@ -3504,6 +3613,10 @@ static void rdp_OnChannelConnected(void *context, const ChannelConnectedEventArg
 {
     rdpChickenContext *c = (rdpChickenContext *)context;
     RDPConnection *conn = (__bridge RDPConnection *)c->connection;
+    if (e && e->name)
+    {
+        [conn _noteChannelConnected:e->name];
+    }
     [conn handleChannelConnected:e->name pInterface:e->pInterface];
     freerdp_client_OnChannelConnectedEventHandler(context, e);
     if (e && e->name && strcmp(e->name, RDPGFX_DVC_CHANNEL_NAME) == 0 && e->pInterface)
@@ -3516,6 +3629,10 @@ static void rdp_OnChannelDisconnected(void *context, const ChannelDisconnectedEv
 {
     rdpChickenContext *c = (rdpChickenContext *)context;
     RDPConnection *conn = (__bridge RDPConnection *)c->connection;
+    if (e && e->name)
+    {
+        [conn _noteChannelDisconnected:e->name];
+    }
     if (e && e->name && strcmp(e->name, RDPGFX_DVC_CHANNEL_NAME) == 0)
     {
         [conn detachGraphicsPipelinePacing];
