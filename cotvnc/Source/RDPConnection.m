@@ -2542,19 +2542,44 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
     _inputBoostUntil = CFAbsoluteTimeGetCurrent() + 0.25;
     [self _signalWorkerWake];
 }
+- (void)_cancelPendingMouseMove
+{
+    if (_mouseCoalesceTimer)
+    {
+        [_mouseCoalesceTimer invalidate];
+        _mouseCoalesceTimer = nil;
+    }
+    _hasPendingMouseMove = NO;
+}
+
 - (void)installMouseMovedTrackingRect
 {
     if (!rfbView) return;
     NSWindow *window = [rfbView window];
-    [window setAcceptsMouseMovedEvents:YES];
+    BOOL mouseInVisibleRect = NO;
+    if (window)
+    {
+        NSPoint screenPt = [NSEvent mouseLocation];
+        NSPoint mousePoint = [rfbView convertPoint:[window convertPointFromScreen:screenPt] fromView:nil];
+        mouseInVisibleRect = [rfbView mouse:mousePoint inRect:[rfbView visibleRect]];
+        if (mouseInVisibleRect)
+        {
+            NSInteger topWindowNumber = [NSWindow windowNumberAtPoint:screenPt
+                                         belowWindowWithWindowNumber:0];
+            if (topWindowNumber != [window windowNumber])
+                mouseInVisibleRect = NO;
+        }
+    }
 
     if (_mouseMovedTrackingTag)
         [rfbView removeTrackingRect:_mouseMovedTrackingTag];
-    _mouseMovedTrackingTag = [rfbView addTrackingRect:[rfbView bounds] owner:self userData:nil assumeInside:YES];
+    _mouseMovedTrackingTag = [rfbView addTrackingRect:[rfbView bounds] owner:self userData:nil assumeInside:mouseInVisibleRect];
+    [window setAcceptsMouseMovedEvents:mouseInVisibleRect];
 }
 
 - (void)removeMouseMovedTrackingRect
 {
+    [self _cancelPendingMouseMove];
     if (rfbView)
     {
         if (_mouseMovedTrackingTag)
@@ -2568,12 +2593,17 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
 
 - (void)mouseEntered:(NSEvent *)theEvent
 {
+    (void)theEvent;
     if (rfbView)
         [[rfbView window] setAcceptsMouseMovedEvents:YES];
 }
 
 - (void)mouseExited:(NSEvent *)theEvent
 {
+    (void)theEvent;
+    [self _cancelPendingMouseMove];
+    if (rfbView)
+        [[rfbView window] setAcceptsMouseMovedEvents:NO];
 }
 - (void)viewFrameDidChange:(NSNotification *)notification {}
 

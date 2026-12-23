@@ -766,6 +766,8 @@ typedef int NSInteger;
 
 - (void)mouseExited:(NSEvent *)theEvent
 {
+    (void)theEvent;
+    [[self window] setAcceptsMouseMovedEvents:NO];
 }
 
 - (void)mouseMoved:(NSEvent *)theEvent

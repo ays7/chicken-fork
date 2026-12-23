@@ -209,28 +209,50 @@ ButtonNumberToRFBButtomMask( unsigned int buttonNumber )
 		[_connection resetScrollState];
 }
 
-- (void)mouseMoved:(NSEvent *)theEvent
+- (void)_sendMousePointFromEvent:(NSEvent *)theEvent
 {
     if (_viewOnly)
         return;
 
-	NSPoint currentPoint = [_view convertPoint: [theEvent locationInWindow] fromView: nil];
+    NSPoint currentPoint = [_view convertPoint: [theEvent locationInWindow] fromView: nil];
+    [_connection mouseAt: currentPoint buttons: _pressedButtons];
+}
+
+- (void)mouseMoved:(NSEvent *)theEvent
+{
+    if (_viewOnly || !_view)
+        return;
+
+    NSWindow *win = [_view window];
+    if (!win)
+        return;
+
+    NSPoint currentPoint = [_view convertPoint: [theEvent locationInWindow] fromView: nil];
+    if (![_view mouse: currentPoint inRect: [_view visibleRect]])
+        return;
+
+    NSPoint screenPt = [NSEvent mouseLocation];
+    NSInteger topWindowNumber = [NSWindow windowNumberAtPoint: screenPt
+                                 belowWindowWithWindowNumber: 0];
+    if (topWindowNumber != [win windowNumber])
+        return;
+
     [_connection mouseAt: currentPoint buttons: _pressedButtons];
 }
 
 - (void)mouseDragged:(NSEvent *)theEvent
 {
-	[self mouseMoved:theEvent];
+	[self _sendMousePointFromEvent:theEvent];
 }
 
 - (void)rightMouseDragged:(NSEvent *)theEvent
 {
-	[self mouseMoved:theEvent];
+	[self _sendMousePointFromEvent:theEvent];
 }
 
 - (void)otherMouseDragged:(NSEvent *)theEvent
 {
-	[self mouseMoved:theEvent];
+	[self _sendMousePointFromEvent:theEvent];
 }
 
 
