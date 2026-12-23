@@ -157,6 +157,7 @@
 		C07000050000000000000002 /* RFBShaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = C07000050000000000000001 /* RFBShaders.metal */; };
 		C07000060000000000000002 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C07000060000000000000001 /* Metal.framework */; };
 		C07000070000000000000002 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C07000070000000000000001 /* QuartzCore.framework */; };
+		C07000080000000000000002 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C07000080000000000000001 /* IOKit.framework */; };
 		DA00481512CCF82E004E2C70 /* ZlibStreamReader.h in Headers */ = {isa = PBXBuildFile; fileRef = DA00481312CCF82E004E2C70 /* ZlibStreamReader.h */; };
 		DA00481612CCF82E004E2C70 /* ZlibStreamReader.m in Sources */ = {isa = PBXBuildFile; fileRef = DA00481412CCF82E004E2C70 /* ZlibStreamReader.m */; };
 		DA1FD8C512D5100400632D78 /* PersistentServer.h in Headers */ = {isa = PBXBuildFile; fileRef = DA1FD8C312D5100400632D78 /* PersistentServer.h */; };
@@ -360,6 +361,7 @@
 		C07000050000000000000001 /* RFBShaders.metal */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.metal; path = RFBShaders.metal; sourceTree = "<group>"; };
 		C07000060000000000000001 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = /System/Library/Frameworks/Metal.framework; sourceTree = "<absolute>"; };
 		C07000070000000000000001 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = /System/Library/Frameworks/QuartzCore.framework; sourceTree = "<absolute>"; };
+		C07000080000000000000001 /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = /System/Library/Frameworks/IOKit.framework; sourceTree = "<absolute>"; };
 		DA00481312CCF82E004E2C70 /* ZlibStreamReader.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ZlibStreamReader.h; sourceTree = "<group>"; };
 		DA00481412CCF82E004E2C70 /* ZlibStreamReader.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = ZlibStreamReader.m; sourceTree = "<group>"; };
 		DA1FD8C312D5100400632D78 /* PersistentServer.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PersistentServer.h; sourceTree = "<group>"; };
@@ -546,6 +548,7 @@
 				DA1FDD9412D6B1A000632D78 /* SecurityInterface.framework in Frameworks */,
 				C07000060000000000000002 /* Metal.framework in Frameworks */,
 				C07000070000000000000002 /* QuartzCore.framework in Frameworks */,
+				C07000080000000000000002 /* IOKit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -568,6 +571,7 @@
 				E2F48D78040EDD5100BD55BA /* Carbon.framework */,
 				C07000060000000000000001 /* Metal.framework */,
 				C07000070000000000000001 /* QuartzCore.framework */,
+				C07000080000000000000001 /* IOKit.framework */,
 			);
 			name = "Linked Frameworks";
 			sourceTree = "<group>";

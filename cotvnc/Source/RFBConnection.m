@@ -17,6 +17,7 @@
  */
 
 #import "RFBConnection.h"
+#import "PowerPacingMath.h"
 #import "ScrollWheelMath.h"
 #import <zlib.h>
 #import <openssl/crypto.h>
@@ -168,6 +169,9 @@
     DiagnosticLog(DiagnosticLogLevelBasic, @"[Conn %p fd=%d] RFBConnection closeConnection called.", self, [self fileDescriptor]);
     [_frameUpdateTimer invalidate];
     _frameUpdateTimer = nil;
+    [_mouseCoalesceTimer invalidate];
+    _mouseCoalesceTimer = nil;
+    _hasPendingMouseMove = NO;
     [autoPasteFallbackTimer invalidate];
     autoPasteFallbackTimer = nil;
     pendingAutoPaste = NO;
@@ -195,6 +199,8 @@
     _awaitingVirtualDisplayLayout = NO;
     _hasPendingVirtualDisplaySize = NO;
     _appleAutoUpdateArmed = NO;
+    _hasSentAppleAutoInterval = NO;
+    _lastSentAppleAutoIntervalUs = 0;
 
     [self removeMouseMovedTrackingRect];
     [rfbView setDelegate:nil];
@@ -508,11 +514,51 @@
     if (!_negotiatedApple889 || fbSize.width <= 0 || fbSize.height <= 0) {
         return;
     }
-    uint16_t w = (uint16_t)MIN((NSInteger)fbSize.width, 65535);
-    uint16_t h = (uint16_t)MIN((NSInteger)fbSize.height, 65535);
-    NSData *autoMsg = [ARDDisplayConfiguration autoFramebufferUpdateMessageWithIntervalMicroseconds:0 width:w height:h];
+    _hasSentAppleAutoInterval = NO;
+    [self _syncAppleAutoFramebufferUpdateForSize:fbSize];
+}
+
+- (void)_syncAppleAutoFramebufferUpdate
+{
+    if (!frameBuffer) {
+        return;
+    }
+    [self _syncAppleAutoFramebufferUpdateForSize:[frameBuffer size]];
+}
+
+- (void)_syncAppleAutoFramebufferUpdateForSize:(NSSize)fbSize
+{
+    if (!_negotiatedApple889 || _highPerformanceMode || _awaitingAppleRekey || _awaitingVirtualDisplayLayout) {
+        return;
+    }
+    if (fbSize.width <= 0 || fbSize.height <= 0) {
+        return;
+    }
+
+    uint32_t intervalUs = 0u;
+    if (_displayPaused || _hasManualFrameBufferUpdates) {
+        intervalUs = UINT32_MAX;
+    } else if (_frameBufferUpdateSeconds > 0.0f) {
+        double rawUs = (double)_frameBufferUpdateSeconds * 1000000.0;
+        if (rawUs < 16667.0) {
+            rawUs = 16667.0;
+        } else if (rawUs > 5000000.0) {
+            rawUs = 5000000.0;
+        }
+        intervalUs = (uint32_t)llround(rawUs);
+    }
+
+    if (_hasSentAppleAutoInterval && intervalUs == _lastSentAppleAutoIntervalUs) {
+        return;
+    }
+
+    uint16_t w = (intervalUs == UINT32_MAX) ? 1 : (uint16_t)MIN((NSInteger)fbSize.width, 65535);
+    uint16_t h = (intervalUs == UINT32_MAX) ? 1 : (uint16_t)MIN((NSInteger)fbSize.height, 65535);
+    NSData *autoMsg = [ARDDisplayConfiguration autoFramebufferUpdateMessageWithIntervalMicroseconds:intervalUs width:w height:h];
     [self writeBytes:(unsigned char *)[autoMsg bytes] length:(unsigned int)[autoMsg length]];
-    _appleAutoUpdateArmed = YES;
+    _hasSentAppleAutoInterval = YES;
+    _lastSentAppleAutoIntervalUs = intervalUs;
+    _appleAutoUpdateArmed = (intervalUs != UINT32_MAX);
 }
 
 - (void)_sendVirtualDisplaySizeForCurrentWindow
@@ -566,10 +612,9 @@
 }
 
 - (void)frameBufferUpdateComplete {
-	if (! _hasManualFrameBufferUpdates && !_appleAutoUpdateArmed)
+	if (! _hasManualFrameBufferUpdates && !_appleAutoUpdateArmed && !_displayPaused)
 		[self queueUpdateRequest];
     [self writeBuffer]; // flush buffered mouse movement, if any
-    [rfbView displayIfNeededIgnoringOpacity];
     [session frameBufferUpdateComplete];
     isReceivingUpdate = NO;
 
@@ -720,27 +765,38 @@
 
 /* Request frame buffer update, possibly after a delay */
 - (void)queueUpdateRequest {
-    if (_frameBufferUpdateSeconds > 0.0) {
-        if (_frameUpdateTimer == nil) {
-            _frameUpdateTimer = [NSTimer scheduledTimerWithTimeInterval: _frameBufferUpdateSeconds target: self selector: @selector(requestFrameBufferUpdate:) userInfo: nil repeats: NO];
-        }
-    } else {
-        NSTimeInterval delay;
-
-        delay = [_lastUpdateRequestDate timeIntervalSinceNow] + 1.0/60.0;
-        if (_lastUpdateRequestDate && delay > 0.0) {
-            /* Delays update request so that we send at most 60/second, which is
-               fast as will be visible. Note that an NSTimer will be too slow to
-               be responsive here. */
-            struct timespec t;
-            t.tv_sec = 0;
-            t.tv_nsec = (long) (delay * 1000.0 * 1000.0 * 1000.0);
-            nanosleep(&t, NULL);
-        }
-
-        [self requestFrameBufferUpdate: nil];
+    if (_displayPaused || _hasManualFrameBufferUpdates) {
+        return;
     }
 
+    NSTimeInterval delay = 0.0;
+    if (_frameBufferUpdateSeconds > 0.0) {
+        NSTimeInterval effectiveSeconds = _frameBufferUpdateSeconds;
+        if (_lowPowerMode && CFAbsoluteTimeGetCurrent() < _inputBoostUntil) {
+            NSTimeInterval boostInterval = [[PrefController sharedController] lowPowerBoostFrameInterval];
+            if (boostInterval > 0.0 && boostInterval < effectiveSeconds) {
+                effectiveSeconds = boostInterval;
+            }
+        }
+        delay = effectiveSeconds;
+    } else if (_lastUpdateRequestDate) {
+        delay = [_lastUpdateRequestDate timeIntervalSinceNow] + 1.0/60.0;
+    }
+
+    if (delay > 0.002) {
+        if (_frameUpdateTimer == nil) {
+            _frameUpdateTimer = [NSTimer scheduledTimerWithTimeInterval:delay
+                                                                 target:self
+                                                               selector:@selector(requestFrameBufferUpdate:)
+                                                               userInfo:nil
+                                                                repeats:NO];
+            if ([_frameUpdateTimer respondsToSelector:@selector(setTolerance:)]) {
+                [_frameUpdateTimer setTolerance:delay * 0.2];
+            }
+        }
+    } else {
+        [self requestFrameBufferUpdate:nil];
+    }
 }
 
 /* Send incremental update request for whole framebuffer */
@@ -825,11 +881,8 @@
     lastMouseMovement = [[NSDate alloc] init];
 }
 
-- (void)mouseAt:(NSPoint)thePoint buttons:(unsigned int)mask
+- (void)_sendMouseMoveImmediateAt:(NSPoint)thePoint buttons:(unsigned int)mask
 {
-    if (_inputGatedForVirtualDisplayDecision)
-        return;
-
     rfbPointerEventMsg  msg;
 
     msg.type = rfbPointerEvent;
@@ -839,6 +892,8 @@
 
     if (msg.x == lastMouseX && msg.y == lastMouseY)
         return;
+
+    _lastMouseMoveSentTime = CFAbsoluteTimeGetCurrent();
 
     if (lastBufferedIsMouseMovement)
         bufferLen -= sizeof(msg); // coalesce successive mouse movements
@@ -855,10 +910,70 @@
     lastMouseY = msg.y;
 }
 
+- (void)_mouseCoalesceTimerFired:(NSTimer *)timer
+{
+    (void)timer;
+    _mouseCoalesceTimer = nil;
+    [self _flushPendingMouseMove];
+}
+
+- (void)_flushPendingMouseMove
+{
+    if (_mouseCoalesceTimer) {
+        [_mouseCoalesceTimer invalidate];
+        _mouseCoalesceTimer = nil;
+    }
+    if (!_hasPendingMouseMove)
+        return;
+
+    NSPoint pt = _pendingMousePoint;
+    unsigned int mask = _pendingMouseMask;
+    _hasPendingMouseMove = NO;
+    [self _sendMouseMoveImmediateAt:pt buttons:mask];
+}
+
+- (void)mouseAt:(NSPoint)thePoint buttons:(unsigned int)mask
+{
+    if (_inputGatedForVirtualDisplayDecision)
+        return;
+
+    double delay = 0.0;
+    if (PointerMoveShouldSendNow(_lowPowerMode ? true : false,
+                                 CFAbsoluteTimeGetCurrent(),
+                                 _lastMouseMoveSentTime,
+                                 kLowPowerPointerMoveIntervalSec,
+                                 &delay))
+    {
+        _hasPendingMouseMove = NO;
+        if (_mouseCoalesceTimer) {
+            [_mouseCoalesceTimer invalidate];
+            _mouseCoalesceTimer = nil;
+        }
+        [self _sendMouseMoveImmediateAt:thePoint buttons:mask];
+        return;
+    }
+
+    _pendingMousePoint = thePoint;
+    _pendingMouseMask = mask;
+    _hasPendingMouseMove = YES;
+    if (!_mouseCoalesceTimer) {
+        _mouseCoalesceTimer = [NSTimer scheduledTimerWithTimeInterval:delay
+                                                               target:self
+                                                             selector:@selector(_mouseCoalesceTimerFired:)
+                                                             userInfo:nil
+                                                              repeats:NO];
+        if ([_mouseCoalesceTimer respondsToSelector:@selector(setTolerance:)]) {
+            [_mouseCoalesceTimer setTolerance:delay * 0.2];
+        }
+    }
+}
+
 - (void)mouseClickedAt:(NSPoint)thePoint buttons:(unsigned int)mask
 {
     if (_inputGatedForVirtualDisplayDecision)
         return;
+
+    [self _flushPendingMouseMove];
 
     // @@ Send clipboard before sending middle mouse down
     if (mask & rfbButton2Mask)
@@ -929,6 +1044,8 @@
     if (_inputGatedForVirtualDisplayDecision)
         return;
 
+    [self _flushPendingMouseMove];
+
 	/*NSString *modifierStr =nil;
 	switch (m)
 	{
@@ -978,6 +1095,8 @@
 {
     if (_inputGatedForVirtualDisplayDecision)
         return;
+
+    [self _flushPendingMouseMove];
 
     rfbKeyEventMsg msg;
     unsigned int keysym = 0;
@@ -1522,6 +1641,9 @@ static NSData *compressZlib(NSData *uncompressedData) {
 
     if (!_ardMediaSession) {
         _ardMediaSession = [[ARDMediaSession alloc] initWithSessionID:[NSUUID UUID]];
+        [_ardMediaSession setLowPowerMode:_lowPowerMode];
+        [_ardMediaSession setMinPresentationInterval:_hasManualFrameBufferUpdates ? 0.0 : (double)_frameBufferUpdateSeconds];
+        [_ardMediaSession setVideoPresentationPaused:(_displayPaused || _hasManualFrameBufferUpdates)];
         __weak RFBConnection *weakSelf = self;
         _ardMediaSession.onVideoFrame = ^(CVPixelBufferRef pixelBuffer) {
             RFBConnection *strongSelf = weakSelf;
@@ -1548,6 +1670,9 @@ static NSData *compressZlib(NSData *uncompressedData) {
     ARDMediaBandwidthProfile profile = [self _effectiveBandwidthProfile];
     uint16_t maxKbps = [self _effectiveMaxBitrateKbps];
 
+    _ardMediaSession.lowPowerMode = _lowPowerMode;
+    _ardMediaSession.minPresentationInterval = _hasManualFrameBufferUpdates ? 0.0 : (double)_frameBufferUpdateSeconds;
+    _ardMediaSession.videoPresentationPaused = (_displayPaused || _hasManualFrameBufferUpdates);
     NSData *offer = [_ardMediaSession prepareOfferForTCPFileDescriptor:tcpFD
                                                              audioPort:_pendingAudioPort
                                                              videoPort:_pendingVideoPort
@@ -1578,6 +1703,8 @@ static NSData *compressZlib(NSData *uncompressedData) {
     _mediaOfferInFlight = NO;
     _awaitingVirtualDisplayLayout = NO;
     _appleAutoUpdateArmed = NO;
+    _hasSentAppleAutoInterval = NO;
+    _lastSentAppleAutoIntervalUs = 0;
     [_ardMediaSession stop];
     _ardMediaSession = nil;
     [rfbView clearVideoPixelBuffer];
@@ -2011,6 +2138,8 @@ static NSData *compressZlib(NSData *uncompressedData) {
         // the new 0x451 layout arrives, preventing ScreensharingAgent shrink-race crashes.
         _awaitingVirtualDisplayLayout = YES;
         _appleAutoUpdateArmed = NO;
+        _hasSentAppleAutoInterval = YES;
+        _lastSentAppleAutoIntervalUs = UINT32_MAX;
         NSData *disarm = [ARDDisplayConfiguration autoFramebufferUpdateMessageWithIntervalMicroseconds:UINT32_MAX width:1 height:1];
         NSData *cfg = [ARDDisplayConfiguration setDisplayConfigurationMessageForMode:mode dynamic:YES];
         DiagnosticLog(DiagnosticLogLevelBasic,
@@ -2087,7 +2216,7 @@ static NSData *compressZlib(NSData *uncompressedData) {
     endian = NSLocalizedString([frameBuffer serverIsBigEndian] ?  @"big-endian" : @"little-endian", nil);
     trueColor = NSLocalizedString(frameBuffer->pixelFormat.trueColour ? @"yes" : @"no", nil);
 
-    return
+    NSString *baseInfo =
         [NSString stringWithFormat: NSLocalizedString(@"ServerInfo", nil),
                 serverMajorVersion, serverMinorVersion,
                 (int)[frameBuffer size].width, (int)[frameBuffer size].height,
@@ -2099,6 +2228,10 @@ static NSData *compressZlib(NSData *uncompressedData) {
                 frameBuffer->pixelFormat.redShift,
                 frameBuffer->pixelFormat.greenShift,
                 frameBuffer->pixelFormat.blueShift];
+    if (_lowPowerMode) {
+        return [NSString stringWithFormat:@"%@\n%@", baseInfo, NSLocalizedString(@"LowPowerModeInfoActive", nil)];
+    }
+    return baseInfo;
 }
 
 static NSString* byteString(double d)
@@ -2166,8 +2299,63 @@ static NSString* byteString(double d)
 	_frameBufferUpdateSeconds = seconds;
 	_hasManualFrameBufferUpdates = _frameBufferUpdateSeconds >= [[PrefController sharedController] maxPossibleFrameBufferUpdateSeconds];
 
-    if (hadManualUpdates && !_hasManualFrameBufferUpdates)
+    if (_ardMediaSession) {
+        [_ardMediaSession setMinPresentationInterval:_hasManualFrameBufferUpdates ? 0.0 : (double)_frameBufferUpdateSeconds];
+        [_ardMediaSession setVideoPresentationPaused:(_displayPaused || _hasManualFrameBufferUpdates)];
+    }
+    if (_negotiatedApple889 && !_highPerformanceMode) {
+        [self _syncAppleAutoFramebufferUpdate];
+    } else if (hadManualUpdates && !_hasManualFrameBufferUpdates && !_displayPaused) {
         [self requestFrameBufferUpdate:nil];
+    }
+}
+
+- (void)setLowPowerMode:(BOOL)lowPower
+{
+    _lowPowerMode = lowPower;
+    if (!lowPower) {
+        _inputBoostUntil = 0.0;
+        [self _flushPendingMouseMove];
+    }
+    if (_ardMediaSession) {
+        [_ardMediaSession setLowPowerMode:lowPower];
+    }
+    if (_negotiatedApple889 && !_highPerformanceMode) {
+        [self _syncAppleAutoFramebufferUpdate];
+    }
+}
+
+- (void)setDisplayPaused:(BOOL)paused
+{
+    BOOL wasPaused = _displayPaused;
+    _displayPaused = paused;
+    if (_ardMediaSession) {
+        [_ardMediaSession setVideoPresentationPaused:(paused || _hasManualFrameBufferUpdates)];
+    }
+    if (paused) {
+        [_frameUpdateTimer invalidate];
+        _frameUpdateTimer = nil;
+    }
+    if (_negotiatedApple889 && !_highPerformanceMode) {
+        if (wasPaused && !paused && frameBuffer) {
+            NSSize fbSize = [frameBuffer size];
+            [self requestUpdate:NSMakeRect(0, 0, fbSize.width, fbSize.height) incremental:NO];
+        }
+        [self _syncAppleAutoFramebufferUpdate];
+    } else if (wasPaused && !paused && !_hasManualFrameBufferUpdates) {
+        [self requestFrameBufferUpdate:nil];
+    }
+}
+
+- (void)noteUserInput
+{
+    if (!_lowPowerMode) {
+        return;
+    }
+    _inputBoostUntil = CFAbsoluteTimeGetCurrent() + 0.25;
+    if (_ardMediaSession) {
+        [_ardMediaSession noteUserInput];
+    }
 }
 
 @end

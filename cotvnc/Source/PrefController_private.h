@@ -25,6 +25,8 @@ extern NSString *kPrefs_FullScreenBarBottomEdge_Key;
 extern NSString *kPrefs_FullScreenBarEdge_Key;
 extern NSString *kPrefs_FullScreenBarNormalizedX_Key;
 extern NSString *kPrefs_FullScreenBarPerScreenLayout_Key;
+extern NSString *kPrefs_LowPowerMode_Key;
+extern NSString *kPrefs_LowPowerOnBattery_Key;
 
 
 @interface PrefController (Private)

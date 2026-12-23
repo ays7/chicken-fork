@@ -24,6 +24,7 @@
 - (IBAction)showProfileManager: (id)sender;
 - (IBAction)showHelp: (id)sender;
 - (IBAction)setDiagnosticLogLevel:(id)sender;
+- (IBAction)setLowPowerMode:(id)sender;
 - (IBAction)toggleFullScreenControlBar:(id)sender;
 
 

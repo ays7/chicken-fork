@@ -136,6 +136,16 @@
     BOOL            _hasPendingVirtualDisplaySize;
     NSSize          _pendingVirtualDisplaySize;
     BOOL            _appleAutoUpdateArmed;
+    BOOL            _hasSentAppleAutoInterval;
+    uint32_t        _lastSentAppleAutoIntervalUs;
+    BOOL            _lowPowerMode;
+    BOOL            _displayPaused;
+    CFAbsoluteTime  _inputBoostUntil;
+    BOOL            _hasPendingMouseMove;
+    NSPoint         _pendingMousePoint;
+    unsigned int    _pendingMouseMask;
+    CFAbsoluteTime  _lastMouseMoveSentTime;
+    NSTimer         *_mouseCoalesceTimer;
     BOOL            _inputGatedForVirtualDisplayDecision;
     CGFloat         _remoteBackingScale;
     ClipboardSnapshot *localClipboardSnapshot;
@@ -252,5 +262,8 @@
 
 
 - (void)setFrameBufferUpdateSeconds: (float)seconds;
+- (void)setLowPowerMode:(BOOL)lowPower;
+- (void)setDisplayPaused:(BOOL)paused;
+- (void)noteUserInput;
 
 @end

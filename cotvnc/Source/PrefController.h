@@ -10,6 +10,13 @@
 #import "rfbproto.h"
 
 extern NSString * const cotvncFullScreenBarPrefsDidChangeNotification;
+extern NSString * const cotvncLowPowerModeDidChangeNotification;
+
+typedef NS_ENUM(NSInteger, LowPowerModeSetting) {
+	LowPowerModeSettingOff = 0,
+	LowPowerModeSettingAuto = 1,
+	LowPowerModeSettingOn = 2,
+};
 
 typedef NS_ENUM(NSInteger, FullScreenControlBarEdge) {
 	FullScreenControlBarEdgeTop = 0,
@@ -25,6 +32,10 @@ typedef NS_ENUM(NSInteger, FullScreenControlBarEdge) {
 	IBOutlet NSSlider *mOtherInverseCPUSlider;
 	IBOutlet NSButton *mShowFullScreenBarCheckbox;
 	IBOutlet NSButton *mAutoCollapseFullScreenBarCheckbox;
+	IBOutlet NSPopUpButton *mLowPowerModePopup;
+	IBOutlet NSButton *mLowPowerOnBatteryCheckbox;
+	CFRunLoopSourceRef mPowerSourceRunLoopSource;
+	BOOL mLastEffectiveLowPowerMode;
 	NSArray *mTopLevelObjects;
 }
 
@@ -60,6 +71,14 @@ typedef NS_ENUM(NSInteger, FullScreenControlBarEdge) {
 - (void)setFullScreenControlBarEdge:(FullScreenControlBarEdge)edge forScreenKey:(nullable NSString *)screenKey;
 - (double)fullScreenControlBarNormalizedPositionForScreenKey:(nullable NSString *)screenKey;
 - (void)setFullScreenControlBarNormalizedPosition:(double)normalizedPos forScreenKey:(nullable NSString *)screenKey;
+- (LowPowerModeSetting)lowPowerModeSetting;
+- (void)setLowPowerModeSetting:(LowPowerModeSetting)setting;
+- (BOOL)lowPowerOnBattery;
+- (void)setLowPowerOnBattery:(BOOL)enabled;
+- (BOOL)isLowPowerModeEffective;
+- (float)lowPowerFrontFrameInterval;
+- (float)lowPowerBoostFrameInterval;
+- (float)lowPowerOtherFrameInterval;
 
 	// Preferences Window
 - (void)showWindow;
@@ -69,5 +88,7 @@ typedef NS_ENUM(NSInteger, FullScreenControlBarEdge) {
 - (IBAction)otherInverseCPUSliderChanged: (NSSlider *)sender;
 - (IBAction)showFullScreenBarChanged:(NSButton *)sender;
 - (IBAction)autoCollapseFullScreenBarChanged:(NSButton *)sender;
+- (IBAction)lowPowerModeSettingChanged:(id)sender;
+- (IBAction)lowPowerOnBatteryChanged:(NSButton *)sender;
 
 @end

@@ -40,10 +40,170 @@ typedef int NSInteger;
 
 - (void)_commonMetalInit
 {
+    _inputBoostRenderInterval = 1.0 / 30.0;
     if ([RFBMetalContext sharedContext] != nil) {
         _useMetal = YES;
         [self setWantsLayer:YES];
         [self setLayerContentsRedrawPolicy:NSViewLayerContentsRedrawDuringViewResize];
+    }
+}
+
+- (BOOL)_isWindowHidden
+{
+    NSWindow *win = [self window];
+    if (!win) {
+        return NO;
+    }
+    if ([win isMiniaturized]) {
+        return YES;
+    }
+    return (([win occlusionState] & NSWindowOcclusionStateVisible) == 0);
+}
+
+- (NSTimeInterval)_effectiveMinRenderInterval
+{
+    if (_minRenderInterval <= 0.0) {
+        return 0.0;
+    }
+    if (_lowPowerMode && CFAbsoluteTimeGetCurrent() < _inputBoostUntil) {
+        return MIN(_minRenderInterval, _inputBoostRenderInterval);
+    }
+    return _minRenderInterval;
+}
+
+- (void)_cancelPacedDisplayTimer
+{
+    if (_pacedDisplayTimer) {
+        [_pacedDisplayTimer invalidate];
+        _pacedDisplayTimer = nil;
+    }
+}
+
+- (void)_pacedDisplayTimerFired:(NSTimer *)timer
+{
+    (void)timer;
+    _pacedDisplayTimer = nil;
+    if ([self _isWindowHidden]) {
+        _deferredDisplayWhileHidden = YES;
+        return;
+    }
+    if (_useMetal) {
+        [self.layer setNeedsDisplay];
+    } else {
+        [super setNeedsDisplay:YES];
+    }
+}
+
+- (void)_scheduleMetalDisplay
+{
+    if (!_useMetal) {
+        return;
+    }
+    if ([self _isWindowHidden]) {
+        _deferredDisplayWhileHidden = YES;
+        return;
+    }
+    NSTimeInterval minInterval = [self _effectiveMinRenderInterval];
+    if (minInterval > 0.0) {
+        CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+        NSTimeInterval elapsed = now - _lastRenderTime;
+        NSTimeInterval remaining = minInterval - elapsed;
+        if (_lastRenderTime > 0.0 && remaining > 0.002) {
+            if (!_pacedDisplayTimer) {
+                _pacedDisplayTimer = [NSTimer scheduledTimerWithTimeInterval:remaining
+                                                                      target:self
+                                                                    selector:@selector(_pacedDisplayTimerFired:)
+                                                                    userInfo:nil
+                                                                     repeats:NO];
+                if ([_pacedDisplayTimer respondsToSelector:@selector(setTolerance:)]) {
+                    [_pacedDisplayTimer setTolerance:remaining * 0.2];
+                }
+            }
+            return;
+        }
+    }
+    [self _cancelPacedDisplayTimer];
+    [self.layer setNeedsDisplay];
+}
+
+- (void)setLowPowerMode:(BOOL)lowPower
+{
+    if (_lowPowerMode == lowPower) {
+        return;
+    }
+    _lowPowerMode = lowPower;
+    if (!lowPower) {
+        _inputBoostUntil = 0.0;
+        [self _cancelPacedDisplayTimer];
+    }
+    if (_useMetal && ![self _isWindowHidden]) {
+        [self.layer setNeedsDisplay];
+    } else if (!lowPower && ![self _isWindowHidden]) {
+        [super setNeedsDisplay:YES];
+    }
+}
+
+- (BOOL)lowPowerMode
+{
+    return _lowPowerMode;
+}
+
+- (void)setMinRenderInterval:(NSTimeInterval)interval
+{
+    if (interval < 0.0) {
+        interval = 0.0;
+    }
+    _minRenderInterval = interval;
+    if (interval == 0.0 && _pacedDisplayTimer) {
+        [self _cancelPacedDisplayTimer];
+        if (![self _isWindowHidden]) {
+            if (_useMetal) {
+                [self.layer setNeedsDisplay];
+            } else {
+                [super setNeedsDisplay:YES];
+            }
+        }
+    }
+}
+
+- (NSTimeInterval)minRenderInterval
+{
+    return _minRenderInterval;
+}
+
+- (void)flushDeferredDisplayIfNeeded
+{
+    if ([self _isWindowHidden]) {
+        return;
+    }
+    if (_deferredDisplayWhileHidden) {
+        _deferredDisplayWhileHidden = NO;
+        [self _cancelPacedDisplayTimer];
+        if (_useMetal) {
+            [self.layer setNeedsDisplay];
+        } else {
+            [super setNeedsDisplay:YES];
+        }
+    }
+}
+
+- (void)noteUserInput
+{
+    if (_lowPowerMode) {
+        _inputBoostUntil = CFAbsoluteTimeGetCurrent() + 0.25;
+        if (_pacedDisplayTimer) {
+            NSTimeInterval boostInterval = MIN(_minRenderInterval, _inputBoostRenderInterval);
+            NSTimeInterval remaining = boostInterval - (CFAbsoluteTimeGetCurrent() - _lastRenderTime);
+            if (remaining <= 0.002) {
+                [self _cancelPacedDisplayTimer];
+                if (_useMetal && ![self _isWindowHidden]) {
+                    [self.layer setNeedsDisplay];
+                }
+            }
+        }
+    }
+    if (_delegate && [_delegate respondsToSelector:@selector(noteUserInput)]) {
+        [_delegate noteUserInput];
     }
 }
 
@@ -216,6 +376,7 @@ typedef int NSInteger;
 
 - (void)dealloc
 {
+    [self _cancelPacedDisplayTimer];
     if (_videoPixelBuffer) {
         CVPixelBufferRelease(_videoPixelBuffer);
         _videoPixelBuffer = NULL;
@@ -390,8 +551,12 @@ typedef int NSInteger;
                 [fbuf setMetalTextureCache:cache];
             }
             [cache markAllDirty];
-            [self.layer setNeedsDisplay];
+            [self _scheduleMetalDisplay];
         }
+        return;
+    }
+    if (needsDisplay && [self _isWindowHidden]) {
+        _deferredDisplayWhileHidden = YES;
         return;
     }
     [super setNeedsDisplay:needsDisplay];
@@ -413,8 +578,12 @@ typedef int NSInteger;
             fbRect.origin.y = (b.size.height - NSMaxY(invalidRect)) * fbScale + _monitorOrigin.y;
             fbRect.size = NSMakeSize(invalidRect.size.width * fbScale, invalidRect.size.height * fbScale);
             [cache markDirtyRect:fbRect];
-            [self.layer setNeedsDisplay];
+            [self _scheduleMetalDisplay];
         }
+        return;
+    }
+    if ([self _isWindowHidden]) {
+        _deferredDisplayWhileHidden = YES;
         return;
     }
     [super setNeedsDisplayInRect:invalidRect];
@@ -423,7 +592,19 @@ typedef int NSInteger;
 - (void)displayIfNeededIgnoringOpacity
 {
     if (_useMetal) {
+        if ([self _isWindowHidden]) {
+            _deferredDisplayWhileHidden = YES;
+            return;
+        }
+        if ([self _effectiveMinRenderInterval] > 0.0) {
+            [self _scheduleMetalDisplay];
+            return;
+        }
         [self.layer displayIfNeeded];
+        return;
+    }
+    if ([self _isWindowHidden]) {
+        _deferredDisplayWhileHidden = YES;
         return;
     }
     [super displayIfNeededIgnoringOpacity];
@@ -441,9 +622,11 @@ typedef int NSInteger;
         }
         self->_videoPixelBuffer = pixelBuffer;
         if (self->_useMetal) {
-            [[self layer] setNeedsDisplay];
-        } else {
+            [self _scheduleMetalDisplay];
+        } else if (![self _isWindowHidden]) {
             [self setNeedsDisplay:YES];
+        } else {
+            self->_deferredDisplayWhileHidden = YES;
         }
     });
 }
@@ -455,7 +638,7 @@ typedef int NSInteger;
         _videoPixelBuffer = NULL;
     }
     if (_useMetal) {
-        [[self layer] setNeedsDisplay];
+        [self _scheduleMetalDisplay];
     } else {
         [self setNeedsDisplay:YES];
     }
@@ -466,13 +649,21 @@ typedef int NSInteger;
     if (!_useMetal || ![layer isKindOfClass:[CAMetalLayer class]])
         return;
 
+    if ([self _isWindowHidden]) {
+        _deferredDisplayWhileHidden = YES;
+        return;
+    }
+
+    _deferredDisplayWhileHidden = NO;
+    _lastRenderTime = CFAbsoluteTimeGetCurrent();
     [self _updateMetalDrawableSize];
     if (_videoPixelBuffer) {
         [RFBMetalRenderer renderPixelBuffer:_videoPixelBuffer
                                     inLayer:(CAMetalLayer *)layer
                                  viewBounds:[self bounds]
                                displayScale:[self _effectiveDisplayScale]
-                                       tint:(drawTint ? tint : nil)];
+                                       tint:(drawTint ? tint : nil)
+                                   lowPower:_lowPowerMode];
         return;
     }
     if (!fbuf)
@@ -482,7 +673,8 @@ typedef int NSInteger;
                              viewBounds:[self bounds]
                           monitorOrigin:_monitorOrigin
                            displayScale:[self _effectiveDisplayScale]
-                                   tint:(drawTint ? tint : nil)];
+                                   tint:(drawTint ? tint : nil)
+                               lowPower:_lowPowerMode];
 }
 
 - (void)drawRect:(NSRect)destRect
@@ -592,10 +784,10 @@ typedef int NSInteger;
 {  [_eventFilter setView:self]; [_eventFilter scrollWheel: theEvent];  }
 
 - (void)keyDown:(NSEvent *)theEvent
-{  [_eventFilter keyDown: theEvent];  }
+{  [self noteUserInput]; [_eventFilter keyDown: theEvent];  }
 
 - (void)keyUp:(NSEvent *)theEvent
-{  [_eventFilter keyUp: theEvent];  }
+{  [self noteUserInput]; [_eventFilter keyUp: theEvent];  }
 
 - (void)flagsChanged:(NSEvent *)theEvent
 {  [_eventFilter flagsChanged: theEvent];  }

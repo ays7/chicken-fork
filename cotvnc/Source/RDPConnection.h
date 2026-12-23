@@ -39,6 +39,7 @@ typedef NS_ENUM(NSInteger, RDPDisconnectDisposition) {
     void *freerdpContext;
     void *dispContext;
     void *cliprdrContext;
+    void *gfxContext;
 
 @public
     BOOL dispReady;
@@ -50,6 +51,7 @@ typedef NS_ENUM(NSInteger, RDPDisconnectDisposition) {
     BOOL shouldStop;
     BOOL authCancelled;
     void *stopEvent;
+    void *wakeEvent;
 
     unsigned int _pressedButtons;
     NSSize currentDesktopSize;
@@ -81,6 +83,26 @@ typedef NS_ENUM(NSInteger, RDPDisconnectDisposition) {
     NSString *remoteClipboardPendingText;
     NSString *remoteClipboardPendingHtml;
     NSData *remoteClipboardPendingPngData;
+
+    BOOL _lowPowerMode;
+    BOOL _displayPaused;
+    BOOL _hasManualFrameBufferUpdates;
+    BOOL _manualRefreshPending;
+    BOOL _sentSuppressOutput;
+    uint32_t _frameBufferUpdateUs;
+    CFAbsoluteTime _inputBoostUntil;
+    CFAbsoluteTime _lastFrameAckTime;
+    uint32_t _gfxTotalFramesDecoded;
+    NSLock *dirtyLock;
+    NSRect _pendingDirtyRects[8];
+    NSUInteger _pendingDirtyRectCount;
+    BOOL _dirtyFlushScheduled;
+    BOOL _needsFullRefreshOnResume;
+    BOOL _hasPendingMouseMove;
+    uint16_t _pendingMouseX;
+    uint16_t _pendingMouseY;
+    CFAbsoluteTime _lastMouseMoveSentTime;
+    NSTimer *_mouseCoalesceTimer;
 }
 
 - (id)initWithFileHandle:(NSFileHandle *)file server:(id<IServerData>)server;
@@ -98,6 +120,9 @@ typedef NS_ENUM(NSInteger, RDPDisconnectDisposition) {
 - (void)notifyServerCursor:(NSCursor *)cursor;
 - (void)syncKeyboardLockState;
 - (void)handleServerKeyboardIndicators:(uint16_t)ledFlags;
+- (void)setLowPowerMode:(BOOL)lowPower;
+- (void)setDisplayPaused:(BOOL)paused;
+- (void)noteUserInput;
 
 + (RDPDisconnectDisposition)disconnectDispositionForErrorInfo:(uint32_t)errInfo
                                                     lastError:(uint32_t)lastError

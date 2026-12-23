@@ -21,6 +21,10 @@
 static const uint64_t kARDStartupWatchdogSeconds = 5;
 static const double kARDMinRecoveryIntervalSec = 1.0;
 static const uint16_t kARDDefaultRCTLKbps = 60000;
+static const uint16_t kARDLowPowerMaxBitrateKbps = 6000;
+static const uint16_t kARDBackgroundMaxBitrateKbps = 2000;
+static const double kARDLowPowerFrameIntervalSec = 1.0 / 15.0;
+static const double kARDLowPowerBoostFrameIntervalSec = 1.0 / 30.0;
 
 static uint32_t ARDRandomSSRC(void)
 {
@@ -253,6 +257,12 @@ static NSData *ARDRTCPRCTL(uint32_t viewerSSRC, uint32_t newestTimestamp, double
     uint32_t _audioLastSR;
     double _audioLastSRArrival;
 
+    BOOL _lowPowerMode;
+    BOOL _videoPresentationPaused;
+    double _minPresentationInterval;
+    CFAbsoluteTime _lastPresentedFrameTime;
+    CFAbsoluteTime _inputBoostUntil;
+    CVPixelBufferRef _lastDecodedPixelBuffer;
     BOOL _stopped;
 }
 
@@ -286,6 +296,31 @@ static NSData *ARDRTCPRCTL(uint32_t viewerSSRC, uint32_t newestTimestamp, double
                     dispatch_async(dispatch_get_main_queue(), firstCB);
                 }
             }
+            if (strongSelf->_lastDecodedPixelBuffer) {
+                CVPixelBufferRelease(strongSelf->_lastDecodedPixelBuffer);
+            }
+            strongSelf->_lastDecodedPixelBuffer = CVPixelBufferRetain(pixelBuffer);
+
+            if (strongSelf->_videoPresentationPaused) {
+                return;
+            }
+            double now = CFAbsoluteTimeGetCurrent();
+            double minInterval = strongSelf->_minPresentationInterval;
+            if (strongSelf->_lowPowerMode) {
+                if (minInterval < kARDLowPowerFrameIntervalSec) {
+                    minInterval = kARDLowPowerFrameIntervalSec;
+                }
+                if (now < strongSelf->_inputBoostUntil &&
+                    kARDLowPowerBoostFrameIntervalSec < minInterval) {
+                    minInterval = kARDLowPowerBoostFrameIntervalSec;
+                }
+            }
+            if (minInterval > 0.0 && strongSelf->_lastPresentedFrameTime > 0.0 &&
+                (now - strongSelf->_lastPresentedFrameTime) < minInterval) {
+                return;
+            }
+            strongSelf->_lastPresentedFrameTime = now;
+
             void (^frameCB)(CVPixelBufferRef) = strongSelf.onVideoFrame;
             if (frameCB) {
                 frameCB(pixelBuffer);
@@ -308,6 +343,83 @@ static NSData *ARDRTCPRCTL(uint32_t viewerSSRC, uint32_t newestTimestamp, double
 - (void)setAudioMuted:(BOOL)audioMuted
 {
     [_audioDecoder setMuted:audioMuted];
+}
+
+- (BOOL)lowPowerMode
+{
+    return __atomic_load_n(&_lowPowerMode, __ATOMIC_ACQUIRE);
+}
+
+- (void)setLowPowerMode:(BOOL)lowPowerMode
+{
+    __atomic_store_n(&_lowPowerMode, lowPowerMode, __ATOMIC_RELEASE);
+    dispatch_async(_mediaQueue, ^{
+        if (!lowPowerMode) {
+            self->_inputBoostUntil = 0.0;
+        }
+        [self _updateRTCPTimerLeewayOnQueue];
+    });
+}
+
+- (double)minPresentationInterval
+{
+    __block double value = 0.0;
+    dispatch_sync(_mediaQueue, ^{
+        value = self->_minPresentationInterval;
+    });
+    return value;
+}
+
+- (void)setMinPresentationInterval:(double)minPresentationInterval
+{
+    double clamped = (minPresentationInterval > 0.0) ? minPresentationInterval : 0.0;
+    dispatch_async(_mediaQueue, ^{
+        self->_minPresentationInterval = clamped;
+    });
+}
+
+- (BOOL)isVideoPresentationPaused
+{
+    return __atomic_load_n(&_videoPresentationPaused, __ATOMIC_ACQUIRE);
+}
+
+- (void)setVideoPresentationPaused:(BOOL)videoPresentationPaused
+{
+    BOOL wasPaused = __atomic_exchange_n(&_videoPresentationPaused, videoPresentationPaused, __ATOMIC_ACQ_REL);
+    dispatch_async(_mediaQueue, ^{
+        if (wasPaused && !videoPresentationPaused && !self->_stopped) {
+            if (self->_lastDecodedPixelBuffer) {
+                void (^frameCB)(CVPixelBufferRef) = self.onVideoFrame;
+                if (frameCB) {
+                    self->_lastPresentedFrameTime = CFAbsoluteTimeGetCurrent();
+                    frameCB(self->_lastDecodedPixelBuffer);
+                }
+            } else {
+                [self _requestRecoveryOnQueue];
+            }
+        }
+    });
+}
+
+- (void)noteUserInput
+{
+    dispatch_async(_mediaQueue, ^{
+        if (self->_lowPowerMode) {
+            self->_inputBoostUntil = CFAbsoluteTimeGetCurrent() + 0.25;
+        }
+    });
+}
+
+- (void)_updateRTCPTimerLeewayOnQueue
+{
+    if (!_rtcpTimer) {
+        return;
+    }
+    uint64_t leewayNs = (_lowPowerMode ? 250 : 50) * NSEC_PER_MSEC;
+    dispatch_source_set_timer(_rtcpTimer,
+                              dispatch_time(DISPATCH_TIME_NOW, (int64_t)NSEC_PER_SEC),
+                              NSEC_PER_SEC,
+                              leewayNs);
 }
 
 - (void)_closeSocketsOnQueue
@@ -396,7 +508,7 @@ static NSData *ARDRTCPRCTL(uint32_t viewerSSRC, uint32_t newestTimestamp, double
         ARDMediaOffer *offer = [[ARDMediaOffer alloc] init];
         offer.sessionID = self->_sessionID;
         offer.bandwidthProfile = profile;
-        offer.flags = ARDMediaOfferFlagSixtyFPS | ARDMediaOfferFlagOmitCursor;
+        offer.flags = ARDMediaOfferFlagOmitCursor | (self->_lowPowerMode ? 0u : ARDMediaOfferFlagSixtyFPS);
         offer.audioSSRC = self->_audioViewerSSRC;
         offer.audioKeys = audioKeys;
         offer.videoSSRC = self->_videoViewerSSRC;
@@ -456,7 +568,8 @@ static NSData *ARDRTCPRCTL(uint32_t viewerSSRC, uint32_t newestTimestamp, double
 
         // 1 Hz RTCP + RCTL keepalive timer
         dispatch_source_t rtcp = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self->_mediaQueue);
-        dispatch_source_set_timer(rtcp, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(250 * NSEC_PER_MSEC)), NSEC_PER_SEC, 50 * NSEC_PER_MSEC);
+        uint64_t rtcpLeewayNs = (self->_lowPowerMode ? 250 : 50) * NSEC_PER_MSEC;
+        dispatch_source_set_timer(rtcp, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(250 * NSEC_PER_MSEC)), NSEC_PER_SEC, rtcpLeewayNs);
         dispatch_source_set_event_handler(rtcp, ^{
             ARDMediaSession *s = weakSelf;
             if (!s || s->_stopped) return;
@@ -516,6 +629,11 @@ static NSData *ARDRTCPRCTL(uint32_t viewerSSRC, uint32_t newestTimestamp, double
         uint16_t capKbps = (_maxBitrateKbps > 0)
             ? _maxBitrateKbps
             : ((_bandwidthProfile == ARDMediaBandwidthProfileConstrained) ? 6000 : kARDDefaultRCTLKbps);
+        if ((_videoPresentationPaused || _minPresentationInterval >= 0.5) && capKbps > kARDBackgroundMaxBitrateKbps) {
+            capKbps = kARDBackgroundMaxBitrateKbps;
+        } else if (_lowPowerMode && capKbps > kARDLowPowerMaxBitrateKbps) {
+            capKbps = kARDLowPowerMaxBitrateKbps;
+        }
         NSData *rctl = ARDRTCPRCTL(_videoViewerSSRC, _videoNewestTS, now - _videoNewestArrival,
                                    now - _epochTime, 0.0, 0, _videoReceived, capKbps);
         [self _sendRTCPData:rctl isVideo:YES];
@@ -664,6 +782,10 @@ static NSData *ARDRTCPRCTL(uint32_t viewerSSRC, uint32_t newestTimestamp, double
         [self _cancelTimersOnQueue];
         [self _closeSocketsOnQueue];
         [self->_videoDecoder invalidate];
+        if (self->_lastDecodedPixelBuffer) {
+            CVPixelBufferRelease(self->_lastDecodedPixelBuffer);
+            self->_lastDecodedPixelBuffer = NULL;
+        }
     });
     [_audioDecoder stop];
 }

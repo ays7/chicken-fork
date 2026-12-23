@@ -8,7 +8,7 @@ struct RFBUniforms {
     float2 texelsPerPixel;
     uint pixelFormat;
     uint mipLevelCount;
-    uint _padding0;
+    uint lowPowerFilter;
     uint _padding1;
     float4 tintColor;
 };
@@ -106,6 +106,15 @@ fragment float4 rfbFragmentFloat(RFBVertexOut in [[stage_in]],
                                          filter::nearest,
                                          mip_filter::none);
         float4 s = tex.sample(nearestSampler, in.texCoord);
+        return applyTint(extractFloatRGB(s, uniforms.pixelFormat), uniforms.tintColor);
+    }
+
+    if (uniforms.lowPowerFilter != 0u) {
+        constexpr sampler linearSampler(coord::normalized,
+                                        address::clamp_to_edge,
+                                        filter::linear,
+                                        mip_filter::none);
+        float4 s = tex.sample(linearSampler, in.texCoord);
         return applyTint(extractFloatRGB(s, uniforms.pixelFormat), uniforms.tintColor);
     }
 

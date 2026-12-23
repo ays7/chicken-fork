@@ -65,4 +65,9 @@
 
 - (FrameBuffer *)frameBuffer;
 
+@optional
+- (void)setLowPowerMode:(BOOL)lowPower;
+- (void)setDisplayPaused:(BOOL)paused;
+- (void)noteUserInput;
+
 @end

@@ -1653,6 +1653,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
             [compWin orderFrontRegardless];
             [_companionWindows addObject:compWin];
+            [self refreshPowerPolicy];
 
             FullScreenControlBarController *compBar = [[FullScreenControlBarController alloc] initWithSession:self targetWindow:compWin];
             [_companionFullScreenBarControllers addObject:compBar];
@@ -2005,6 +2006,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     [NSApp activateIgnoringOtherApps:YES];
     [window display];
     [self _startPasteboardPollTimer];
+    [self refreshPowerPolicy];
 
     if (_enteringInitialFullscreen) {
         [window toggleFullScreen:nil];
@@ -2298,13 +2300,26 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 
 - (void)_startPasteboardPollTimer
 {
-    if (_pasteboardPollTimer || [self viewOnly])
+    if ([self viewOnly])
         return;
-    _pasteboardPollTimer = [NSTimer scheduledTimerWithTimeInterval:0.5
+    BOOL lowPower = [[PrefController sharedController] isLowPowerModeEffective];
+    NSTimeInterval interval = lowPower ? 1.0 : 0.5;
+    if (_pasteboardPollTimer)
+    {
+        if (fabs([_pasteboardPollTimer timeInterval] - interval) < 0.05)
+            return;
+        [_pasteboardPollTimer invalidate];
+        _pasteboardPollTimer = nil;
+    }
+    _pasteboardPollTimer = [NSTimer scheduledTimerWithTimeInterval:interval
                                                             target:self
                                                           selector:@selector(_pollPasteboardIfActive:)
                                                           userInfo:nil
                                                            repeats:YES];
+    if ([_pasteboardPollTimer respondsToSelector:@selector(setTolerance:)])
+    {
+        [_pasteboardPollTimer setTolerance:(lowPower ? 0.5 : 0.2)];
+    }
 }
 
 - (void)_stopPasteboardPollTimer
@@ -2362,27 +2377,26 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     if ([aNotification object] && [aNotification object] != window) {
         return;
     }
-    BOOL isVisible = ([window occlusionState] & NSWindowOcclusionStateVisible) != 0;
+    BOOL isVisible = window && ![window isMiniaturized] && (([window occlusionState] & NSWindowOcclusionStateVisible) != 0);
     BOOL isKey = [window isKeyWindow];
-    
+
+    [self refreshPowerPolicy];
+
     if (isVisible) {
-        // Window is visible, use appropriate update speed based on key state
-        float s = isKey ? [[PrefController sharedController] frontFrameBufferUpdateSeconds]
-                        : [[PrefController sharedController] otherFrameBufferUpdateSeconds];
-        [connection setFrameBufferUpdateSeconds:s];
-        
         if (isKey) {
             [connection installMouseMovedTrackingRect];
         }
-
+        [rfbView flushDeferredDisplayIfNeeded];
+        for (NSWindow *cw in _companionWindows) {
+            NSView *cv = [cw contentView];
+            if ([cv isKindOfClass:[RFBView class]]) {
+                [(RFBView *)cv flushDeferredDisplayIfNeeded];
+            }
+        }
         // sometimes when switching workspaces content gets grabled for some reason
         // see if content syncing helps....
-        // Incremental update apparently doesn't work as expected, so we'll force an update
         [connection forceFrameBufferUpdate];
     } else {
-        // Window is occluded/hidden, use maximum update interval to reduce CPU
-        float s = [[PrefController sharedController] maxPossibleFrameBufferUpdateSeconds];
-        [connection setFrameBufferUpdateSeconds:s];
         [connection removeMouseMovedTrackingRect];
     }
 
@@ -2613,11 +2627,11 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 - (void)windowDidBecomeKey:(NSNotification *)aNotification
 {
     // Only install mouse tracking and update frame rate if window is actually visible
-    BOOL isVisible = ([window occlusionState] & NSWindowOcclusionStateVisible) != 0;
+    BOOL isVisible = window && ![window isMiniaturized] && (([window occlusionState] & NSWindowOcclusionStateVisible) != 0);
     if (isVisible) {
         [connection installMouseMovedTrackingRect];
-        [connection setFrameBufferUpdateSeconds: [[PrefController sharedController] frontFrameBufferUpdateSeconds]];
     }
+    [self refreshPowerPolicy];
     
     [rfbView setTint:[[connection profile] tintWhenFront:YES]];
     
@@ -2661,12 +2675,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     }
 
 	[connection removeMouseMovedTrackingRect];
-	
-	// Only update frame rate if window is actually visible
-	BOOL isVisible = ([window occlusionState] & NSWindowOcclusionStateVisible) != 0;
-	if (isVisible) {
-		[connection setFrameBufferUpdateSeconds: [[PrefController sharedController] otherFrameBufferUpdateSeconds]];
-	}
+	[self refreshPowerPolicy];
 	
     [rfbView setTint:[[connection profile] tintWhenFront:NO]];
 	
@@ -2686,12 +2695,75 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     [connection setFrameBufferUpdateSeconds:seconds];
 }
 
+- (void)refreshPowerPolicy
+{
+    if (!connection) {
+        return;
+    }
+    PrefController *prefs = [PrefController sharedController];
+    BOOL lowPower = [prefs isLowPowerModeEffective];
+    BOOL isHidden = (!window || [window isMiniaturized] || (([window occlusionState] & NSWindowOcclusionStateVisible) == 0));
+    BOOL isKey = (window && [window isKeyWindow]);
+    if (!isKey && [self isInMultiMonitorFullScreen] && [NSApp isActive] && [_companionWindows containsObject:[NSApp keyWindow]]) {
+        isKey = YES;
+    }
+
+    float baseInterval = isKey ? [prefs frontFrameBufferUpdateSeconds] : [prefs otherFrameBufferUpdateSeconds];
+    float lowPowerFloor = isKey ? [prefs lowPowerFrontFrameInterval] : [prefs lowPowerOtherFrameInterval];
+    float maxInterval = [prefs maxPossibleFrameBufferUpdateSeconds];
+    float effectiveInterval = isHidden
+        ? maxInterval
+        : (lowPower ? MAX(baseInterval, lowPowerFloor) : baseInterval);
+    BOOL hasManual = (effectiveInterval >= maxInterval);
+    NSTimeInterval renderInterval = (isHidden || hasManual) ? 0.0 : effectiveInterval;
+
+    if (isKey && !isHidden) {
+        [self _startPasteboardPollTimer];
+    } else {
+        [self _stopPasteboardPollTimer];
+    }
+
+    [rfbView setLowPowerMode:lowPower];
+    [rfbView setMinRenderInterval:renderInterval];
+    for (NSWindow *cw in _companionWindows) {
+        NSView *cv = [cw contentView];
+        if ([cv isKindOfClass:[RFBView class]]) {
+            [(RFBView *)cv setLowPowerMode:lowPower];
+            [(RFBView *)cv setMinRenderInterval:renderInterval];
+        }
+    }
+
+    if ([connection respondsToSelector:@selector(setLowPowerMode:)]) {
+        [connection setLowPowerMode:lowPower];
+    }
+    if ([connection respondsToSelector:@selector(setDisplayPaused:)]) {
+        [connection setDisplayPaused:isHidden];
+    }
+    [connection setFrameBufferUpdateSeconds:effectiveInterval];
+}
+
 - (void)windowDidMiniaturize:(NSNotification *)aNotification
 {
+    (void)aNotification;
+    [self refreshPowerPolicy];
+    [connection removeMouseMovedTrackingRect];
 }
 
 - (void)windowDidDeminiaturize:(NSNotification *)aNotification
 {
+    (void)aNotification;
+    [self refreshPowerPolicy];
+    if ([window isKeyWindow]) {
+        [connection installMouseMovedTrackingRect];
+    }
+    [rfbView flushDeferredDisplayIfNeeded];
+    for (NSWindow *cw in _companionWindows) {
+        NSView *cv = [cw contentView];
+        if ([cv isKindOfClass:[RFBView class]]) {
+            [(RFBView *)cv flushDeferredDisplayIfNeeded];
+        }
+    }
+    [connection forceFrameBufferUpdate];
 }
 
 - (void)openOptions:(id)sender

@@ -13,10 +13,12 @@ typedef struct {
     simd_float2 texelsPerPixel;
     uint32_t pixelFormat;
     uint32_t mipLevelCount;
-    uint32_t _padding0;
+    uint32_t lowPowerFilter;
     uint32_t _padding1;
     simd_float4 tintColor;
 } RFBUniforms;
+
+#define kRFBMaxDirtyRects 8
 
 static MTLPixelFormat MTLPixelFormatForFrameBufferFormat(FrameBufferMetalPixelFormat format, BOOL *isUintOut)
 {
@@ -73,7 +75,7 @@ static NSString *const kRFBMetalShaderSource = @
 "    float2 texelsPerPixel;\n"
 "    uint pixelFormat;\n"
 "    uint mipLevelCount;\n"
-"    uint _padding0;\n"
+"    uint lowPowerFilter;\n"
 "    uint _padding1;\n"
 "    float4 tintColor;\n"
 "};\n"
@@ -169,6 +171,15 @@ static NSString *const kRFBMetalShaderSource = @
 "        return applyTint(extractFloatRGB(s, uniforms.pixelFormat), uniforms.tintColor);\n"
 "    }\n"
 "\n"
+"    if (uniforms.lowPowerFilter != 0u) {\n"
+"        constexpr sampler linearSampler(coord::normalized,\n"
+"                                        address::clamp_to_edge,\n"
+"                                        filter::linear,\n"
+"                                        mip_filter::none);\n"
+"        float4 s = tex.sample(linearSampler, in.texCoord);\n"
+"        return applyTint(extractFloatRGB(s, uniforms.pixelFormat), uniforms.tintColor);\n"
+"    }\n"
+"\n"
 "    float maxScale = max(uniforms.texelsPerPixel.x, uniforms.texelsPerPixel.y);\n"
 "    uint lod = 0u;\n"
 "    if (uniforms.mipLevelCount > 1u && maxScale > 2.05) {\n"
@@ -261,7 +272,17 @@ static NSString *const kRFBMetalShaderSource = @
     static RFBMetalContext *sContext = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+        id<MTLDevice> device = nil;
+        NSArray<id<MTLDevice>> *devices = MTLCopyAllDevices();
+        for (id<MTLDevice> candidate in devices) {
+            if ([candidate isLowPower] && ![candidate isHeadless]) {
+                device = candidate;
+                break;
+            }
+        }
+        if (!device) {
+            device = MTLCreateSystemDefaultDevice();
+        }
         if (device) {
             sContext = [[RFBMetalContext alloc] initWithDevice:device];
         }
@@ -338,7 +359,8 @@ static NSString *const kRFBMetalShaderSource = @
     id<MTLDevice> _device;
     id<MTLTexture> _texture;
     FrameBufferMetalPixelFormat _currentFormat;
-    NSRect _dirtyRect;
+    NSRect _dirtyRects[kRFBMaxDirtyRects];
+    NSUInteger _dirtyRectCount;
     BOOL _allDirty;
     BOOL _mipmapsDirty;
 }
@@ -355,7 +377,7 @@ static NSString *const kRFBMetalShaderSource = @
         _device = device;
         _allDirty = YES;
         _mipmapsDirty = YES;
-        _dirtyRect = NSZeroRect;
+        _dirtyRectCount = 0;
     }
     return self;
 }
@@ -375,17 +397,39 @@ static NSString *const kRFBMetalShaderSource = @
     if (_allDirty || fbRect.size.width <= 0 || fbRect.size.height <= 0)
         return;
 
-    if (NSIsEmptyRect(_dirtyRect)) {
-        _dirtyRect = fbRect;
-    } else {
-        _dirtyRect = NSUnionRect(_dirtyRect, fbRect);
+    for (NSUInteger i = 0; i < _dirtyRectCount; i++) {
+        if (NSContainsRect(_dirtyRects[i], fbRect)) {
+            return;
+        }
+        if (NSIntersectsRect(_dirtyRects[i], fbRect)) {
+            _dirtyRects[i] = NSUnionRect(_dirtyRects[i], fbRect);
+            return;
+        }
     }
+
+    if (_dirtyRectCount < kRFBMaxDirtyRects) {
+        _dirtyRects[_dirtyRectCount++] = fbRect;
+        return;
+    }
+
+    NSUInteger bestIdx = 0;
+    CGFloat bestAddedArea = CGFLOAT_MAX;
+    for (NSUInteger i = 0; i < _dirtyRectCount; i++) {
+        NSRect merged = NSUnionRect(_dirtyRects[i], fbRect);
+        CGFloat oldArea = _dirtyRects[i].size.width * _dirtyRects[i].size.height;
+        CGFloat addedArea = (merged.size.width * merged.size.height) - oldArea;
+        if (addedArea < bestAddedArea) {
+            bestAddedArea = addedArea;
+            bestIdx = i;
+        }
+    }
+    _dirtyRects[bestIdx] = NSUnionRect(_dirtyRects[bestIdx], fbRect);
 }
 
 - (void)markAllDirty
 {
     _allDirty = YES;
-    _dirtyRect = NSZeroRect;
+    _dirtyRectCount = 0;
 }
 
 - (nullable id<MTLTexture>)updatedTextureForFrameBuffer:(FrameBuffer *)frameBuffer
@@ -418,10 +462,11 @@ static NSString *const kRFBMetalShaderSource = @
                                                                                           height:height
                                                                                        mipmapped:(!isUint)];
         texDesc.usage = MTLTextureUsageShaderRead;
+        texDesc.storageMode = MTLStorageModeManaged;
         if (@available(macOS 10.15, *)) {
-            texDesc.storageMode = [_device hasUnifiedMemory] ? MTLStorageModeShared : MTLStorageModeManaged;
-        } else {
-            texDesc.storageMode = MTLStorageModeManaged;
+            if ([_device hasUnifiedMemory] && [_device supportsFamily:MTLGPUFamilyApple1]) {
+                texDesc.storageMode = MTLStorageModeShared;
+            }
         }
         _texture = [_device newTextureWithDescriptor:texDesc];
         _currentFormat = fbFormat;
@@ -438,20 +483,23 @@ static NSString *const kRFBMetalShaderSource = @
         MTLRegion region = MTLRegionMake2D(0, 0, width, height);
         [_texture replaceRegion:region mipmapLevel:0 withBytes:pixels bytesPerRow:stride];
         _allDirty = NO;
-        _dirtyRect = NSZeroRect;
+        _dirtyRectCount = 0;
         _mipmapsDirty = YES;
-    } else if (!NSIsEmptyRect(_dirtyRect)) {
-        NSInteger x0 = MAX((NSInteger)0, (NSInteger)floor(_dirtyRect.origin.x));
-        NSInteger y0 = MAX((NSInteger)0, (NSInteger)floor(_dirtyRect.origin.y));
-        NSInteger x1 = MIN((NSInteger)width, (NSInteger)ceil(NSMaxX(_dirtyRect)));
-        NSInteger y1 = MIN((NSInteger)height, (NSInteger)ceil(NSMaxY(_dirtyRect)));
-        if (x1 > x0 && y1 > y0) {
-            const uint8_t *src = (const uint8_t *)pixels + (size_t)y0 * stride + (size_t)x0 * bpp;
-            MTLRegion region = MTLRegionMake2D((NSUInteger)x0, (NSUInteger)y0, (NSUInteger)(x1 - x0), (NSUInteger)(y1 - y0));
-            [_texture replaceRegion:region mipmapLevel:0 withBytes:src bytesPerRow:stride];
-            _mipmapsDirty = YES;
+    } else if (_dirtyRectCount > 0) {
+        for (NSUInteger i = 0; i < _dirtyRectCount; i++) {
+            NSRect dirty = _dirtyRects[i];
+            NSInteger x0 = MAX((NSInteger)0, (NSInteger)floor(dirty.origin.x));
+            NSInteger y0 = MAX((NSInteger)0, (NSInteger)floor(dirty.origin.y));
+            NSInteger x1 = MIN((NSInteger)width, (NSInteger)ceil(NSMaxX(dirty)));
+            NSInteger y1 = MIN((NSInteger)height, (NSInteger)ceil(NSMaxY(dirty)));
+            if (x1 > x0 && y1 > y0) {
+                const uint8_t *src = (const uint8_t *)pixels + (size_t)y0 * stride + (size_t)x0 * bpp;
+                MTLRegion region = MTLRegionMake2D((NSUInteger)x0, (NSUInteger)y0, (NSUInteger)(x1 - x0), (NSUInteger)(y1 - y0));
+                [_texture replaceRegion:region mipmapLevel:0 withBytes:src bytesPerRow:stride];
+                _mipmapsDirty = YES;
+            }
         }
-        _dirtyRect = NSZeroRect;
+        _dirtyRectCount = 0;
     }
 
     [frameBuffer unlockPixelBuffer];
@@ -470,6 +518,23 @@ static NSString *const kRFBMetalShaderSource = @
             monitorOrigin:(NSPoint)monitorOrigin
              displayScale:(CGFloat)displayScale
                      tint:(nullable NSColor *)tint
+{
+    return [self renderFrameBuffer:frameBuffer
+                           inLayer:metalLayer
+                        viewBounds:bounds
+                     monitorOrigin:monitorOrigin
+                      displayScale:displayScale
+                              tint:tint
+                          lowPower:NO];
+}
+
++ (BOOL)renderFrameBuffer:(FrameBuffer *)frameBuffer
+                  inLayer:(CAMetalLayer *)metalLayer
+               viewBounds:(NSRect)bounds
+            monitorOrigin:(NSPoint)monitorOrigin
+             displayScale:(CGFloat)displayScale
+                     tint:(nullable NSColor *)tint
+                 lowPower:(BOOL)lowPower
 {
     RFBMetalContext *ctx = [RFBMetalContext sharedContext];
     if (!ctx || !frameBuffer || !metalLayer)
@@ -510,7 +575,7 @@ static NSString *const kRFBMetalShaderSource = @
     float tppY = (drawH > 0.0f) ? (srcH / drawH) : 1.0f;
     float maxTpp = fmaxf(tppX, tppY);
 
-    if (!isUint && texture.mipmapLevelCount > 1 && [cache mipmapsDirty] && maxTpp > 2.05f) {
+    if (!lowPower && !isUint && texture.mipmapLevelCount > 1 && [cache mipmapsDirty] && maxTpp > 2.05f) {
         id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
         if (blit) {
             [blit generateMipmapsForTexture:texture];
@@ -536,7 +601,7 @@ static NSString *const kRFBMetalShaderSource = @
     uniforms.texelsPerPixel = simd_make_float2(tppX, tppY);
     uniforms.pixelFormat = (uint32_t)fbFormat;
     uniforms.mipLevelCount = (uint32_t)texture.mipmapLevelCount;
-    uniforms._padding0 = 0;
+    uniforms.lowPowerFilter = lowPower ? 1u : 0u;
     uniforms._padding1 = 0;
 
     if (tint && [tint alphaComponent] > 0.0) {
@@ -570,6 +635,21 @@ static NSString *const kRFBMetalShaderSource = @
                viewBounds:(NSRect)bounds
              displayScale:(CGFloat)displayScale
                      tint:(nullable NSColor *)tint
+{
+    return [self renderPixelBuffer:pixelBuffer
+                           inLayer:metalLayer
+                        viewBounds:bounds
+                      displayScale:displayScale
+                              tint:tint
+                          lowPower:NO];
+}
+
++ (BOOL)renderPixelBuffer:(CVPixelBufferRef)pixelBuffer
+                  inLayer:(CAMetalLayer *)metalLayer
+               viewBounds:(NSRect)bounds
+             displayScale:(CGFloat)displayScale
+                     tint:(nullable NSColor *)tint
+                 lowPower:(BOOL)lowPower
 {
     RFBMetalContext *ctx = [RFBMetalContext sharedContext];
     if (!ctx || !pixelBuffer || !metalLayer || !ctx.cvTextureCache)
@@ -640,7 +720,7 @@ static NSString *const kRFBMetalShaderSource = @
     uniforms.texelsPerPixel = simd_make_float2(tppX, tppY);
     uniforms.pixelFormat = (uint32_t)FrameBufferMetalPixelFormatBGRX8888;
     uniforms.mipLevelCount = 1;
-    uniforms._padding0 = 0;
+    uniforms.lowPowerFilter = lowPower ? 1u : 0u;
     uniforms._padding1 = 0;
 
     if (tint && [tint alphaComponent] > 0.0) {

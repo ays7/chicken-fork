@@ -170,6 +170,7 @@ ConnectionWaiterDelegate>
 - (id<RemoteConnection>)connection;
 - (BOOL)hasKeyWindow;
 - (void)setFrameBufferUpdateSeconds:(float)seconds;
+- (void)refreshPowerPolicy;
 
 - (BOOL)useAllScreensActive;
 - (BOOL)isInMultiMonitorFullScreen;

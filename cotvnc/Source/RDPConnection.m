@@ -6,6 +6,7 @@
 //
 
 #import "RDPConnection.h"
+#import "PowerPacingMath.h"
 #import "ScrollWheelMath.h"
 #import "ClipboardCodec.h"
 #import "RDPFrameBuffer.h"
@@ -31,6 +32,7 @@
 #include <freerdp/codec/color.h>
 #include <freerdp/client/disp.h>
 #include <freerdp/client/cliprdr.h>
+#include <freerdp/client/rdpgfx.h>
 #include <freerdp/client/cmdline.h>
 #include <freerdp/event.h>
 #include <freerdp/multitransport.h>
@@ -51,6 +53,8 @@ struct rdp_chicken_context
     void *connection; // __bridge void * to RDPConnection
     pEndPaint original_EndPaint;
     pDesktopResize original_DesktopResize;
+    pcRdpgfxEndFrame original_GfxEndFrame;
+    pSurfaceFrameAcknowledge original_SurfaceFrameAcknowledge;
 };
 typedef struct rdp_chicken_context rdpChickenContext;
 
@@ -72,6 +76,9 @@ static BOOL rdp_BeginPaint(rdpContext *context);
 static BOOL rdp_EndPaint(rdpContext *context);
 static BOOL rdp_DesktopResize(rdpContext *context);
 static BOOL rdp_SetKeyboardIndicators(rdpContext *context, UINT16 led_flags);
+static BOOL rdp_SurfaceFrameAcknowledge(rdpContext *context, UINT32 frameId);
+static UINT rdp_gfx_OnOpen(RdpgfxClientContext *context, BOOL *do_caps_advertise, BOOL *send_frame_acks);
+static UINT rdp_gfx_EndFrame(RdpgfxClientContext *context, const RDPGFX_END_FRAME_PDU *endFrame);
 static BOOL rdp_PreConnect(freerdp *instance);
 static BOOL rdp_PostConnect(freerdp *instance);
 static void rdp_PostDisconnect(freerdp *instance);
@@ -110,6 +117,7 @@ enum {
 @interface RDPConnection ()
 {
     NSLock *inputLock;
+    RDPFrameAckQueue _frameAckQueue;
 }
 - (void)threadMain:(id)arg;
 - (void)setupCliprdr:(CliprdrClientContext *)cliprdr;
@@ -122,6 +130,12 @@ enum {
 - (void)handleServerFormatList:(const CLIPRDR_FORMAT_LIST *)formatList cliprdr:(CliprdrClientContext *)cliprdr;
 - (void)handleServerFormatDataResponse:(const CLIPRDR_FORMAT_DATA_RESPONSE *)formatDataResponse cliprdr:(CliprdrClientContext *)cliprdr;
 - (void)performDelayedDesktopSize;
+- (void)attachGraphicsPipelinePacing:(RdpgfxClientContext *)gfx;
+- (void)detachGraphicsPipelinePacing;
+- (UINT)handleGfxEndFrame:(const RDPGFX_END_FRAME_PDU *)endFrame gfx:(RdpgfxClientContext *)gfx;
+- (BOOL)handleSurfaceFrameAcknowledge:(UINT32)frameId context:(rdpContext *)ctx;
+- (void)notePaintCompletedOnWorkerThread;
+- (void)_flushPendingMouseMove;
 @end
 
 @implementation RDPConnection
@@ -140,8 +154,11 @@ enum {
         frameBuffer = [[RDPFrameBuffer alloc] initWithSize:NSMakeSize(1024, 768)];
         currentDesktopSize = NSMakeSize(1024, 768);
         stopEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
+        wakeEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
         inputLock = [[NSLock alloc] init];
         clipboardLock = [[NSLock alloc] init];
+        dirtyLock = [[NSLock alloc] init];
+        RDPFrameAckQueueReset(&_frameAckQueue);
         remoteClipboardRequestQueue = [[NSMutableArray alloc] init];
         serverFormatNamesById = [[NSMutableDictionary alloc] init];
         lastSentMouseX = UINT16_MAX;
@@ -167,8 +184,11 @@ enum {
         frameBuffer = [[RDPFrameBuffer alloc] initWithSize:NSMakeSize(1024, 768)];
         currentDesktopSize = NSMakeSize(1024, 768);
         stopEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
+        wakeEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
         inputLock = [[NSLock alloc] init];
         clipboardLock = [[NSLock alloc] init];
+        dirtyLock = [[NSLock alloc] init];
+        RDPFrameAckQueueReset(&_frameAckQueue);
         remoteClipboardRequestQueue = [[NSMutableArray alloc] init];
         serverFormatNamesById = [[NSMutableDictionary alloc] init];
         lastSentMouseX = UINT16_MAX;
@@ -189,6 +209,11 @@ enum {
     {
         CloseHandle(stopEvent);
         stopEvent = NULL;
+    }
+    if (wakeEvent)
+    {
+        CloseHandle(wakeEvent);
+        wakeEvent = NULL;
     }
 }
 
@@ -789,8 +814,22 @@ enum {
                 break;
             }
             handles[count++] = stopEvent;
+            if (wakeEvent)
+            {
+                handles[count++] = wakeEvent;
+            }
 
-            DWORD waitRes = WaitForMultipleObjects(count, handles, FALSE, 100);
+            BOOL lowPowerNow = __atomic_load_n(&self->_lowPowerMode, __ATOMIC_ACQUIRE);
+            BOOL pausedNow = __atomic_load_n(&self->_displayPaused, __ATOMIC_ACQUIRE);
+            BOOL manualNow = __atomic_load_n(&self->_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
+            uint32_t idleTimeoutMs = (lowPowerNow || pausedNow || manualNow) ? 1000u : 250u;
+            double ackInterval = [self _effectiveProtocolFrameInterval];
+            DWORD timeoutMs = RDPFrameAckNextWaitMs(self->_lastFrameAckTime,
+                                                    CFAbsoluteTimeGetCurrent(),
+                                                    ackInterval,
+                                                    (self->_frameAckQueue.count > 0u),
+                                                    idleTimeoutMs);
+            DWORD waitRes = WaitForMultipleObjects(count, handles, FALSE, timeoutMs);
             if (waitRes == WAIT_FAILED)
             {
                 eventLoopFailed = YES;
@@ -801,7 +840,13 @@ enum {
                 break;
 
             [inputLock lock];
+            [self _syncSuppressOutputLocked:ctx];
             BOOL checkOk = freerdp_check_event_handles(ctx);
+            if (checkOk)
+            {
+                [self _flushPendingFrameAcksLocked:ctx forceAll:NO];
+                [self _syncSuppressOutputLocked:ctx];
+            }
             [inputLock unlock];
 
             if (!checkOk)
@@ -879,9 +924,256 @@ enum {
 
 #pragma mark - Callbacks & Handlers
 
-- (void)notifyDirtyRect:(NSRect)rect
+- (double)_effectiveProtocolFrameInterval
 {
-    dispatch_async(dispatch_get_main_queue(), ^{
+    BOOL lowPower = __atomic_load_n(&_lowPowerMode, __ATOMIC_ACQUIRE);
+    uint32_t configuredUs = __atomic_load_n(&_frameBufferUpdateUs, __ATOMIC_ACQUIRE);
+    double configured = (double)configuredUs / 1000000.0;
+    CFAbsoluteTime boostUntil = _inputBoostUntil;
+    double boostInterval = [[PrefController sharedController] lowPowerBoostFrameInterval];
+    return PowerEffectiveFrameInterval(configured,
+                                       lowPower ? true : false,
+                                       CFAbsoluteTimeGetCurrent(),
+                                       boostUntil,
+                                       boostInterval);
+}
+
+- (void)_signalWorkerWake
+{
+    if (wakeEvent)
+    {
+        SetEvent(wakeEvent);
+    }
+}
+
+- (void)_sendSingleFrameAckLocked:(const RDPPendingFrameAck *)item context:(rdpContext *)ctx
+{
+    if (!item || !ctx)
+        return;
+
+    if (item->isSurfaceMarker)
+    {
+        rdpChickenContext *c = (rdpChickenContext *)ctx;
+        if (c && c->original_SurfaceFrameAcknowledge)
+        {
+            c->original_SurfaceFrameAcknowledge(ctx, item->frameId);
+        }
+    }
+    else
+    {
+        RdpgfxClientContext *gfx = (RdpgfxClientContext *)gfxContext;
+        if (gfx && gfx->FrameAcknowledge)
+        {
+            RDPGFX_FRAME_ACKNOWLEDGE_PDU ack;
+            ZeroMemory(&ack, sizeof(ack));
+            ack.queueDepth = QUEUE_DEPTH_UNAVAILABLE;
+            ack.frameId = item->frameId;
+            ack.totalFramesDecoded = item->totalFramesDecoded;
+            gfx->FrameAcknowledge(gfx, &ack);
+        }
+    }
+    _lastFrameAckTime = CFAbsoluteTimeGetCurrent();
+}
+
+- (void)_flushPendingFrameAcksLocked:(rdpContext *)ctx forceAll:(BOOL)forceAll
+{
+    if (_frameAckQueue.count == 0u || !ctx)
+        return;
+
+    BOOL paused = __atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE);
+    BOOL manual = __atomic_load_n(&_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
+    BOOL manualRefresh = __atomic_load_n(&_manualRefreshPending, __ATOMIC_ACQUIRE);
+    double interval = [self _effectiveProtocolFrameInterval];
+
+    if (forceAll || (!paused && !manual && interval <= 0.0) || manualRefresh)
+    {
+        RDPPendingFrameAck item;
+        while (RDPFrameAckQueuePop(&_frameAckQueue, &item))
+        {
+            [self _sendSingleFrameAckLocked:&item context:ctx];
+        }
+        return;
+    }
+
+    if (paused || manual)
+    {
+        return;
+    }
+
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (_lastFrameAckTime <= 0.0 || (now - _lastFrameAckTime) >= (interval - 0.002))
+    {
+        RDPPendingFrameAck item;
+        if (RDPFrameAckQueuePop(&_frameAckQueue, &item))
+        {
+            [self _sendSingleFrameAckLocked:&item context:ctx];
+        }
+    }
+}
+
+- (void)_syncSuppressOutputLocked:(rdpContext *)ctx
+{
+    if (!ctx || !ctx->gdi || !isConnected)
+        return;
+
+    BOOL paused = __atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE);
+    BOOL manual = __atomic_load_n(&_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
+    BOOL manualRefresh = __atomic_load_n(&_manualRefreshPending, __ATOMIC_ACQUIRE);
+    BOOL shouldSuppress = paused || (manual && !manualRefresh);
+
+    if (shouldSuppress != _sentSuppressOutput)
+    {
+        if (gdi_send_suppress_output(ctx->gdi, shouldSuppress ? TRUE : FALSE))
+        {
+            _sentSuppressOutput = shouldSuppress;
+            if (!shouldSuppress)
+            {
+                [self _flushPendingFrameAcksLocked:ctx forceAll:YES];
+            }
+        }
+    }
+}
+
+- (void)attachGraphicsPipelinePacing:(RdpgfxClientContext *)gfx
+{
+    if (!gfx || !freerdpContext)
+        return;
+
+    rdpChickenContext *c = (rdpChickenContext *)freerdpContext;
+    c->original_GfxEndFrame = gfx->EndFrame;
+    gfx->OnOpen = rdp_gfx_OnOpen;
+    gfx->EndFrame = rdp_gfx_EndFrame;
+    gfxContext = gfx;
+    _gfxTotalFramesDecoded = 0;
+    _lastFrameAckTime = 0.0;
+    RDPFrameAckQueueReset(&_frameAckQueue);
+}
+
+- (void)detachGraphicsPipelinePacing
+{
+    gfxContext = NULL;
+    _gfxTotalFramesDecoded = 0;
+    RDPFrameAckQueueReset(&_frameAckQueue);
+}
+
+- (UINT)handleGfxEndFrame:(const RDPGFX_END_FRAME_PDU *)endFrame gfx:(RdpgfxClientContext *)gfx
+{
+    rdpChickenContext *c = (rdpChickenContext *)freerdpContext;
+    UINT status = CHANNEL_RC_OK;
+    if (c && c->original_GfxEndFrame)
+    {
+        status = c->original_GfxEndFrame(gfx, endFrame);
+        if (status != CHANNEL_RC_OK)
+            return status;
+    }
+
+    _gfxTotalFramesDecoded++;
+
+    BOOL paused = __atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE);
+    BOOL manual = __atomic_load_n(&_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
+    BOOL manualRefresh = __atomic_load_n(&_manualRefreshPending, __ATOMIC_ACQUIRE);
+    double interval = [self _effectiveProtocolFrameInterval];
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+
+    BOOL sendNow = NO;
+    if (manualRefresh || (!paused && !manual && interval <= 0.0))
+    {
+        sendNow = YES;
+    }
+    else if (!paused && !manual && _frameAckQueue.count == 0u &&
+             (_lastFrameAckTime <= 0.0 || (now - _lastFrameAckTime) >= (interval - 0.002)))
+    {
+        sendNow = YES;
+    }
+
+    if (sendNow)
+    {
+        RDPPendingFrameAck item = { endFrame->frameId, _gfxTotalFramesDecoded, false };
+        [self _sendSingleFrameAckLocked:&item context:(rdpContext *)freerdpContext];
+    }
+    else
+    {
+        RDPFrameAckQueuePush(&_frameAckQueue, endFrame->frameId, _gfxTotalFramesDecoded, false);
+    }
+
+    return CHANNEL_RC_OK;
+}
+
+- (BOOL)handleSurfaceFrameAcknowledge:(UINT32)frameId context:(rdpContext *)ctx
+{
+    BOOL paused = __atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE);
+    BOOL manual = __atomic_load_n(&_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
+    BOOL manualRefresh = __atomic_load_n(&_manualRefreshPending, __ATOMIC_ACQUIRE);
+    double interval = [self _effectiveProtocolFrameInterval];
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+
+    BOOL sendNow = NO;
+    if (manualRefresh || (!paused && !manual && interval <= 0.0))
+    {
+        sendNow = YES;
+    }
+    else if (!paused && !manual && _frameAckQueue.count == 0u &&
+             (_lastFrameAckTime <= 0.0 || (now - _lastFrameAckTime) >= (interval - 0.002)))
+    {
+        sendNow = YES;
+    }
+
+    if (sendNow)
+    {
+        RDPPendingFrameAck item = { frameId, 0u, true };
+        [self _sendSingleFrameAckLocked:&item context:ctx];
+    }
+    else
+    {
+        RDPFrameAckQueuePush(&_frameAckQueue, frameId, 0u, true);
+    }
+
+    return TRUE;
+}
+
+- (void)notePaintCompletedOnWorkerThread
+{
+    if (__atomic_load_n(&_manualRefreshPending, __ATOMIC_ACQUIRE))
+    {
+        __atomic_store_n(&_manualRefreshPending, NO, __ATOMIC_RELEASE);
+        [self _signalWorkerWake];
+    }
+}
+
+- (void)_flushPendingDirtyRectsOnMainQueue
+{
+    NSRect rects[8];
+    NSUInteger count = 0;
+
+    [dirtyLock lock];
+    if (_displayPaused)
+    {
+        if (_pendingDirtyRectCount > 0)
+        {
+            _needsFullRefreshOnResume = YES;
+            _pendingDirtyRectCount = 0;
+        }
+        _dirtyFlushScheduled = NO;
+        [dirtyLock unlock];
+        return;
+    }
+    count = _pendingDirtyRectCount;
+    for (NSUInteger i = 0; i < count; i++)
+    {
+        rects[i] = _pendingDirtyRects[i];
+    }
+    _pendingDirtyRectCount = 0;
+    _dirtyFlushScheduled = NO;
+    [dirtyLock unlock];
+
+    if (count == 0)
+    {
+        return;
+    }
+
+    for (NSUInteger i = 0; i < count; i++)
+    {
+        NSRect rect = rects[i];
         if (self->session && [self->session isInMultiMonitorFullScreen])
         {
             [self->session invalidateDirtyRect:rect];
@@ -897,54 +1189,119 @@ enum {
                                          rect.size.height / fbScale);
             [self->rfbView setNeedsDisplayInRect:viewRect];
         }
+    }
 
-        // Adaptive check: if server desktop size does not match target size
-        // (e.g. login screen transition completed and GDM had ignored previous resize)
-        if (self->dispReady && self->isConnected && self->session && ![self viewOnly])
+    // Adaptive check: if server desktop size does not match target size
+    // (e.g. login screen transition completed and GDM had ignored previous resize)
+    if (self->dispReady && self->isConnected && self->session && ![self viewOnly])
+    {
+        if ([self->session isInMultiMonitorFullScreen])
         {
-            if ([self->session isInMultiMonitorFullScreen])
+            NSSize boundingBox = [self->session multiMonitorBoundingBoxSize];
+            UINT32 targetW = ((UINT32)boundingBox.width) & ~1;
+            UINT32 targetH = (UINT32)boundingBox.height;
+            if (targetW >= 200 && targetH >= 200 &&
+                (targetW != (UINT32)self->currentDesktopSize.width || targetH != (UINT32)self->currentDesktopSize.height))
             {
-                NSSize boundingBox = [self->session multiMonitorBoundingBoxSize];
-                UINT32 targetW = ((UINT32)boundingBox.width) & ~1;
-                UINT32 targetH = (UINT32)boundingBox.height;
-                if (targetW >= 200 && targetH >= 200 &&
-                    (targetW != (UINT32)self->currentDesktopSize.width || targetH != (UINT32)self->currentDesktopSize.height))
+                NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+                if (now - self->lastDesktopSizeSentTime >= 2.0 && !self->hasPendingDesktopSize)
+                {
+                    NSLog(@"[RDPConnection] Multi-monitor desktop size (%ux%u) != bounding box (%ux%u); retrying SendMonitorLayout...",
+                          (UINT32)self->currentDesktopSize.width, (UINT32)self->currentDesktopSize.height, targetW, targetH);
+                    [self writeSetDesktopSize:boundingBox];
+                }
+            }
+        }
+        else
+        {
+            NSWindow *win = [self->session window];
+            if (win && ![win inLiveResize])
+            {
+                NSSize winSize = [[win contentView] frame].size;
+                CGFloat scale = [self currentRetinaScale];
+                UINT32 winW = ((UINT32)(winSize.width * scale)) & ~1;
+                UINT32 winH = (UINT32)(winSize.height * scale);
+                if (winW > 8192) winW = 8192;
+                if (winH > 8192) winH = 8192;
+                if (winW >= 200 && winH >= 200 &&
+                    (winW != (UINT32)self->currentDesktopSize.width || winH != (UINT32)self->currentDesktopSize.height))
                 {
                     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
                     if (now - self->lastDesktopSizeSentTime >= 2.0 && !self->hasPendingDesktopSize)
                     {
-                        NSLog(@"[RDPConnection] Multi-monitor desktop size (%ux%u) != bounding box (%ux%u); retrying SendMonitorLayout...",
-                              (UINT32)self->currentDesktopSize.width, (UINT32)self->currentDesktopSize.height, targetW, targetH);
-                        [self writeSetDesktopSize:boundingBox];
-                    }
-                }
-            }
-            else
-            {
-                NSWindow *win = [self->session window];
-                if (win && ![win inLiveResize])
-                {
-                    NSSize winSize = [[win contentView] frame].size;
-                    CGFloat scale = [self currentRetinaScale];
-                    UINT32 winW = ((UINT32)(winSize.width * scale)) & ~1;
-                    UINT32 winH = (UINT32)(winSize.height * scale);
-                    if (winW > 8192) winW = 8192;
-                    if (winH > 8192) winH = 8192;
-                    if (winW >= 200 && winH >= 200 &&
-                        (winW != (UINT32)self->currentDesktopSize.width || winH != (UINT32)self->currentDesktopSize.height))
-                    {
-                        NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-                        if (now - self->lastDesktopSizeSentTime >= 2.0 && !self->hasPendingDesktopSize)
-                        {
-                            NSLog(@"[RDPConnection] Desktop size (%ux%u) != window size (%ux%u); retrying SendMonitorLayout...",
-                                  (UINT32)self->currentDesktopSize.width, (UINT32)self->currentDesktopSize.height, winW, winH);
-                            [self writeSetDesktopSize:winSize];
-                        }
+                        NSLog(@"[RDPConnection] Desktop size (%ux%u) != window size (%ux%u); retrying SendMonitorLayout...",
+                              (UINT32)self->currentDesktopSize.width, (UINT32)self->currentDesktopSize.height, winW, winH);
+                        [self writeSetDesktopSize:winSize];
                     }
                 }
             }
         }
-    });
+    }
+}
+
+- (void)_appendPendingDirtyRectLocked:(NSRect)rect
+{
+    if (rect.size.width <= 0 || rect.size.height <= 0)
+    {
+        return;
+    }
+    for (NSUInteger i = 0; i < _pendingDirtyRectCount; i++)
+    {
+        if (NSContainsRect(_pendingDirtyRects[i], rect))
+        {
+            return;
+        }
+        if (NSIntersectsRect(_pendingDirtyRects[i], rect))
+        {
+            _pendingDirtyRects[i] = NSUnionRect(_pendingDirtyRects[i], rect);
+            return;
+        }
+    }
+    if (_pendingDirtyRectCount < 8)
+    {
+        _pendingDirtyRects[_pendingDirtyRectCount++] = rect;
+        return;
+    }
+    NSUInteger bestIdx = 0;
+    CGFloat bestAddedArea = CGFLOAT_MAX;
+    for (NSUInteger i = 0; i < 8; i++)
+    {
+        NSRect merged = NSUnionRect(_pendingDirtyRects[i], rect);
+        CGFloat oldArea = _pendingDirtyRects[i].size.width * _pendingDirtyRects[i].size.height;
+        CGFloat addedArea = (merged.size.width * merged.size.height) - oldArea;
+        if (addedArea < bestAddedArea)
+        {
+            bestAddedArea = addedArea;
+            bestIdx = i;
+        }
+    }
+    _pendingDirtyRects[bestIdx] = NSUnionRect(_pendingDirtyRects[bestIdx], rect);
+}
+
+- (void)notifyDirtyRect:(NSRect)rect
+{
+    BOOL shouldDispatch = NO;
+    [dirtyLock lock];
+    if (_displayPaused)
+    {
+        _needsFullRefreshOnResume = YES;
+        [dirtyLock unlock];
+        return;
+    }
+    [self _appendPendingDirtyRectLocked:rect];
+    if (!_dirtyFlushScheduled)
+    {
+        _dirtyFlushScheduled = YES;
+        shouldDispatch = YES;
+    }
+    [dirtyLock unlock];
+
+    if (shouldDispatch)
+    {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self _flushPendingDirtyRectsOnMainQueue];
+        });
+    }
 }
 
 - (void)clearFrameBuffer
@@ -1749,16 +2106,24 @@ enum {
     {
         [autoPasteFallbackTimer invalidate];
         autoPasteFallbackTimer = nil;
+        [_mouseCoalesceTimer invalidate];
+        _mouseCoalesceTimer = nil;
+        _hasPendingMouseMove = NO;
     }
     else
     {
         dispatch_async(dispatch_get_main_queue(), ^{
             [self->autoPasteFallbackTimer invalidate];
             self->autoPasteFallbackTimer = nil;
+            [self->_mouseCoalesceTimer invalidate];
+            self->_mouseCoalesceTimer = nil;
+            self->_hasPendingMouseMove = NO;
         });
     }
     if (stopEvent)
         SetEvent(stopEvent);
+    if (wakeEvent)
+        SetEvent(wakeEvent);
 
     if (freerdpContext && !isConnected && workerThread)
     {
@@ -1981,13 +2346,110 @@ enum {
 
 - (NSString *)infoString
 {
-    return [NSString stringWithFormat:@"RDP 3.x (%d x %d, 32 bpp)",
-            (int)currentDesktopSize.width, (int)currentDesktopSize.height];
+    NSString *base = [NSString stringWithFormat:@"RDP 3.x (%d x %d, 32 bpp)",
+                      (int)currentDesktopSize.width, (int)currentDesktopSize.height];
+    if (__atomic_load_n(&_lowPowerMode, __ATOMIC_ACQUIRE))
+    {
+        return [NSString stringWithFormat:@"%@\n%@", base, NSLocalizedString(@"LowPowerModeInfoActive", nil)];
+    }
+    return base;
 }
 
-- (void)requestFrameBufferUpdate:(id)sender {}
-- (void)forceFrameBufferUpdate {}
-- (void)setFrameBufferUpdateSeconds:(float)seconds {}
+- (void)requestFrameBufferUpdate:(id)sender
+{
+    (void)sender;
+    [self forceFrameBufferUpdate];
+}
+
+- (void)forceFrameBufferUpdate
+{
+    if (!isConnected)
+        return;
+    if (__atomic_load_n(&_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE) &&
+        !__atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE))
+    {
+        __atomic_store_n(&_manualRefreshPending, YES, __ATOMIC_RELEASE);
+        [self _signalWorkerWake];
+    }
+    if (rfbView)
+    {
+        [rfbView setNeedsDisplay:YES];
+    }
+}
+
+- (void)setFrameBufferUpdateSeconds:(float)seconds
+{
+    float clamped = (seconds > 0.0f) ? seconds : 0.0f;
+    float maxSeconds = [[PrefController sharedController] maxPossibleFrameBufferUpdateSeconds];
+    BOOL manual = (clamped >= maxSeconds);
+    uint32_t us = (uint32_t)llround((double)clamped * 1000000.0);
+    __atomic_store_n(&_frameBufferUpdateUs, us, __ATOMIC_RELEASE);
+    __atomic_store_n(&_hasManualFrameBufferUpdates, manual, __ATOMIC_RELEASE);
+    if (!manual)
+    {
+        __atomic_store_n(&_manualRefreshPending, NO, __ATOMIC_RELEASE);
+    }
+    [self _signalWorkerWake];
+}
+
+- (void)setLowPowerMode:(BOOL)lowPower
+{
+    __atomic_store_n(&_lowPowerMode, lowPower, __ATOMIC_RELEASE);
+    if (!lowPower)
+    {
+        _inputBoostUntil = 0.0;
+        [self _flushPendingMouseMove];
+    }
+    [self _signalWorkerWake];
+}
+
+- (void)setDisplayPaused:(BOOL)paused
+{
+    BOOL needsRefresh = NO;
+    [dirtyLock lock];
+    BOOL wasPaused = __atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE);
+    __atomic_store_n(&_displayPaused, paused, __ATOMIC_RELEASE);
+    if (paused)
+    {
+        if (_pendingDirtyRectCount > 0)
+        {
+            _needsFullRefreshOnResume = YES;
+            _pendingDirtyRectCount = 0;
+        }
+        _dirtyFlushScheduled = NO;
+    }
+    else if (wasPaused && _needsFullRefreshOnResume)
+    {
+        _needsFullRefreshOnResume = NO;
+        needsRefresh = YES;
+    }
+    [dirtyLock unlock];
+
+    [self _signalWorkerWake];
+
+    if (!paused && needsRefresh)
+    {
+        NSSize fullSize = currentDesktopSize;
+        if (fullSize.width > 0 && fullSize.height > 0 && session && [session isInMultiMonitorFullScreen])
+        {
+            [session invalidateDirtyRect:NSMakeRect(0, 0, fullSize.width, fullSize.height)];
+        }
+        else if (rfbView)
+        {
+            [rfbView setNeedsDisplay:YES];
+        }
+    }
+}
+
+- (void)noteUserInput
+{
+    if (!__atomic_load_n(&_lowPowerMode, __ATOMIC_ACQUIRE))
+    {
+        return;
+    }
+    _inputBoostUntil = CFAbsoluteTimeGetCurrent() + 0.25;
+    [self _signalWorkerWake];
+}
 - (void)installMouseMovedTrackingRect
 {
     if (!rfbView) return;
@@ -2028,6 +2490,7 @@ enum {
     if (!freerdpContext || !isConnected || [self viewOnly])
         return;
 
+    [self _flushPendingMouseMove];
     [_eventFilter clearAllEmulationStates];
 
     DWORD ctrlScan = GetVirtualScanCodeFromVirtualKeyCode(VK_LCONTROL, 4);
@@ -2192,6 +2655,8 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
     if (!freerdpContext || !isConnected)
         return;
 
+    [self _flushPendingMouseMove];
+
     DWORD vk = 0;
     BOOL extended = NO;
     if (!rdpModifierVKForKeysym((CARD32)key, &vk, &extended))
@@ -2267,21 +2732,14 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
     return YES;
 }
 
-- (void)mouseAt:(NSPoint)thePoint buttons:(unsigned int)mask
+- (void)_sendMouseMoveImmediateX:(UINT16)x y:(UINT16)y
 {
-    if (!freerdpContext || !isConnected)
-        return;
-
-    UINT16 x = 0;
-    UINT16 y = 0;
-    if (![self _rdpCoordinatesForViewPoint:thePoint x:&x y:&y])
-        return;
-
     if (x == lastSentMouseX && y == lastSentMouseY)
         return;
 
     lastSentMouseX = x;
     lastSentMouseY = y;
+    _lastMouseMoveSentTime = CFAbsoluteTimeGetCurrent();
 
     [inputLock lock];
     if (freerdpContext && isConnected)
@@ -2295,10 +2753,84 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
     [inputLock unlock];
 }
 
+- (void)_mouseCoalesceTimerFired:(NSTimer *)timer
+{
+    (void)timer;
+    _mouseCoalesceTimer = nil;
+    [self _flushPendingMouseMove];
+}
+
+- (void)_flushPendingMouseMove
+{
+    if (_mouseCoalesceTimer)
+    {
+        [_mouseCoalesceTimer invalidate];
+        _mouseCoalesceTimer = nil;
+    }
+    if (!_hasPendingMouseMove)
+        return;
+
+    UINT16 x = _pendingMouseX;
+    UINT16 y = _pendingMouseY;
+    _hasPendingMouseMove = NO;
+    [self _sendMouseMoveImmediateX:x y:y];
+}
+
+- (void)mouseAt:(NSPoint)thePoint buttons:(unsigned int)mask
+{
+    (void)mask;
+    if (!freerdpContext || !isConnected)
+        return;
+
+    UINT16 x = 0;
+    UINT16 y = 0;
+    if (![self _rdpCoordinatesForViewPoint:thePoint x:&x y:&y])
+        return;
+
+    if (!_hasPendingMouseMove && x == lastSentMouseX && y == lastSentMouseY)
+        return;
+
+    BOOL lowPower = __atomic_load_n(&_lowPowerMode, __ATOMIC_ACQUIRE);
+    double delay = 0.0;
+    if (PointerMoveShouldSendNow(lowPower ? true : false,
+                                 CFAbsoluteTimeGetCurrent(),
+                                 _lastMouseMoveSentTime,
+                                 kLowPowerPointerMoveIntervalSec,
+                                 &delay))
+    {
+        _hasPendingMouseMove = NO;
+        if (_mouseCoalesceTimer)
+        {
+            [_mouseCoalesceTimer invalidate];
+            _mouseCoalesceTimer = nil;
+        }
+        [self _sendMouseMoveImmediateX:x y:y];
+        return;
+    }
+
+    _pendingMouseX = x;
+    _pendingMouseY = y;
+    _hasPendingMouseMove = YES;
+    if (!_mouseCoalesceTimer)
+    {
+        _mouseCoalesceTimer = [NSTimer scheduledTimerWithTimeInterval:delay
+                                                               target:self
+                                                             selector:@selector(_mouseCoalesceTimerFired:)
+                                                             userInfo:nil
+                                                              repeats:NO];
+        if ([_mouseCoalesceTimer respondsToSelector:@selector(setTolerance:)])
+        {
+            [_mouseCoalesceTimer setTolerance:delay * 0.2];
+        }
+    }
+}
+
 - (void)mouseClickedAt:(NSPoint)thePoint buttons:(unsigned int)mask
 {
     if (!freerdpContext || !isConnected)
         return;
+
+    [self _flushPendingMouseMove];
 
     UINT16 x = 0;
     UINT16 y = 0;
@@ -2359,6 +2891,8 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
     (void)mask;
     if (!freerdpContext || !isConnected)
         return;
+
+    [self _flushPendingMouseMove];
 
     UINT16 x = 0;
     UINT16 y = 0;
@@ -2462,6 +2996,8 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
 {
     if (!freerdpContext || !isConnected)
         return;
+
+    [self _flushPendingMouseMove];
 
     DWORD vk = 0;
     BOOL extended = NO;
@@ -2613,6 +3149,8 @@ static BOOL rdpModifierVKForKeysym(CARD32 keysym, DWORD *outVK, BOOL *outExtende
     if (!freerdpContext || !isConnected)
         return;
 
+    [self _flushPendingMouseMove];
+
     Profile *prof = [self profile];
     CARD32 keysym = XK_VoidSymbol;
     if (NSEventModifierFlagShift == m)
@@ -2688,8 +3226,53 @@ static BOOL rdp_EndPaint(rdpContext *context)
         rdpChickenContext *c = (rdpChickenContext *)context;
         RDPConnection *conn = (__bridge RDPConnection *)c->connection;
         [conn notifyDirtyRect:NSMakeRect(x, y, w, h)];
+        [conn notePaintCompletedOnWorkerThread];
     }
     return TRUE;
+}
+
+static BOOL rdp_SurfaceFrameAcknowledge(rdpContext *context, UINT32 frameId)
+{
+    if (!context)
+        return TRUE;
+    rdpChickenContext *c = (rdpChickenContext *)context;
+    RDPConnection *conn = (__bridge RDPConnection *)c->connection;
+    if (conn)
+    {
+        return [conn handleSurfaceFrameAcknowledge:frameId context:context];
+    }
+    if (c->original_SurfaceFrameAcknowledge)
+    {
+        return c->original_SurfaceFrameAcknowledge(context, frameId);
+    }
+    return TRUE;
+}
+
+static UINT rdp_gfx_OnOpen(RdpgfxClientContext *context, BOOL *do_caps_advertise, BOOL *send_frame_acks)
+{
+    (void)context;
+    if (do_caps_advertise)
+        *do_caps_advertise = TRUE;
+    if (send_frame_acks)
+        *send_frame_acks = FALSE;
+    return CHANNEL_RC_OK;
+}
+
+static UINT rdp_gfx_EndFrame(RdpgfxClientContext *context, const RDPGFX_END_FRAME_PDU *endFrame)
+{
+    if (!context || !endFrame)
+        return ERROR_BAD_ARGUMENTS;
+    rdpGdi *gdi = (rdpGdi *)context->custom;
+    if (gdi && gdi->context)
+    {
+        rdpChickenContext *c = (rdpChickenContext *)gdi->context;
+        RDPConnection *conn = (__bridge RDPConnection *)c->connection;
+        if (conn)
+        {
+            return [conn handleGfxEndFrame:endFrame gfx:context];
+        }
+    }
+    return CHANNEL_RC_OK;
 }
 
 static BOOL rdp_SetKeyboardIndicators(rdpContext *context, UINT16 led_flags)
@@ -2727,6 +3310,12 @@ static BOOL rdp_PostConnect(freerdp *instance)
     {
         NSLog(@"[RDPConnection] gdi_init failed!");
         return FALSE;
+    }
+
+    if (instance->context->update && instance->context->update->SurfaceFrameAcknowledge)
+    {
+        c->original_SurfaceFrameAcknowledge = instance->context->update->SurfaceFrameAcknowledge;
+        instance->context->update->SurfaceFrameAcknowledge = rdp_SurfaceFrameAcknowledge;
     }
 
     rdpGdi *gdi = instance->context->gdi;
@@ -2917,12 +3506,20 @@ static void rdp_OnChannelConnected(void *context, const ChannelConnectedEventArg
     RDPConnection *conn = (__bridge RDPConnection *)c->connection;
     [conn handleChannelConnected:e->name pInterface:e->pInterface];
     freerdp_client_OnChannelConnectedEventHandler(context, e);
+    if (e && e->name && strcmp(e->name, RDPGFX_DVC_CHANNEL_NAME) == 0 && e->pInterface)
+    {
+        [conn attachGraphicsPipelinePacing:(RdpgfxClientContext *)e->pInterface];
+    }
 }
 
 static void rdp_OnChannelDisconnected(void *context, const ChannelDisconnectedEventArgs *e)
 {
     rdpChickenContext *c = (rdpChickenContext *)context;
     RDPConnection *conn = (__bridge RDPConnection *)c->connection;
+    if (e && e->name && strcmp(e->name, RDPGFX_DVC_CHANNEL_NAME) == 0)
+    {
+        [conn detachGraphicsPipelinePacing];
+    }
     [conn handleChannelDisconnected:e->name];
     freerdp_client_OnChannelDisconnectedEventHandler(context, e);
 }

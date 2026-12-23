@@ -155,6 +155,12 @@
     NSLog(@"[Chicken Fork] Diagnostic logging level set to %@", levelName);
 }
 
+- (IBAction)setLowPowerMode:(id)sender
+{
+    NSInteger setting = [sender tag];
+    [[PrefController sharedController] setLowPowerModeSetting:(LowPowerModeSetting)setting];
+}
+
 - (IBAction)toggleFullScreenControlBar:(id)sender
 {
     PrefController *prefs = [PrefController sharedController];
@@ -166,6 +172,20 @@
     if ([menuItem action] == @selector(setDiagnosticLogLevel:)) {
         DiagnosticLogLevel currentLevel = GetDiagnosticLogLevel();
         [menuItem setState:([menuItem tag] == currentLevel) ? NSControlStateValueOn : NSControlStateValueOff];
+        return YES;
+    }
+    if ([menuItem action] == @selector(setLowPowerMode:)) {
+        PrefController *prefs = [PrefController sharedController];
+        LowPowerModeSetting currentSetting = [prefs lowPowerModeSetting];
+        [menuItem setState:([menuItem tag] == currentSetting) ? NSControlStateValueOn : NSControlStateValueOff];
+        if ([menuItem tag] == LowPowerModeSettingAuto) {
+            if (currentSetting == LowPowerModeSettingAuto) {
+                BOOL effective = [prefs isLowPowerModeEffective];
+                [menuItem setTitle:NSLocalizedString(effective ? @"LowPowerModeAutoActive" : @"LowPowerModeAutoInactive", nil)];
+            } else {
+                [menuItem setTitle:NSLocalizedString(@"LowPowerModeAuto", nil)];
+            }
+        }
         return YES;
     }
     if ([menuItem action] == @selector(toggleFullScreenControlBar:)) {

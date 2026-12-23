@@ -10,6 +10,8 @@
 #import "PrefController_private.h"
 #import "ProfileManager.h"
 #import "RFBConnectionManager.h"
+#import <IOKit/ps/IOPowerSources.h>
+#import <IOKit/ps/IOPSKeys.h>
 
 #import "GrayScaleFrameBuffer.h"
 #import "LowColorFrameBuffer.h"
@@ -21,6 +23,35 @@
 static int const kPrefsVersion = 0x00000002;
 
 NSString * const cotvncFullScreenBarPrefsDidChangeNotification = @"cotvncFullScreenBarPrefsDidChangeNotification";
+NSString * const cotvncLowPowerModeDidChangeNotification = @"cotvncLowPowerModeDidChangeNotification";
+
+@interface PrefController (PowerStatePrivate)
+- (void)_handleSystemPowerStateDidChange:(NSNotification *)notification;
+@end
+
+static BOOL IsRunningOnBatteryPower(void)
+{
+	CFTypeRef snapshot = IOPSCopyPowerSourcesInfo();
+	if (!snapshot) {
+		return NO;
+	}
+	CFStringRef powerSourceType = IOPSGetProvidingPowerSourceType(snapshot);
+	BOOL onBattery = (powerSourceType != NULL &&
+	                  CFStringCompare(powerSourceType, CFSTR(kIOPSBatteryPowerValue), 0) == kCFCompareEqualTo);
+	CFRelease(snapshot);
+	return onBattery;
+}
+
+static void PowerSourceDidChangeCallback(void *context)
+{
+	PrefController *controller = (__bridge PrefController *)context;
+	if (!controller) {
+		return;
+	}
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[controller _handleSystemPowerStateDidChange:nil];
+	});
+}
 
 
 @implementation PrefController
@@ -45,6 +76,8 @@ NSString * const cotvncFullScreenBarPrefsDidChangeNotification = @"cotvncFullScr
 		[NSNumber numberWithBool: NO],			kPrefs_FullScreenBarBottomEdge_Key,
 		[NSNumber numberWithInteger: FullScreenControlBarEdgeTop], kPrefs_FullScreenBarEdge_Key,
 		[NSNumber numberWithDouble: 0.5],		kPrefs_FullScreenBarNormalizedX_Key,
+		[NSNumber numberWithInteger: LowPowerModeSettingAuto], kPrefs_LowPowerMode_Key,
+		[NSNumber numberWithBool: YES],			kPrefs_LowPowerOnBattery_Key,
 		nil,									nil];
 	
     Profile *defaultProfile = [[Profile alloc] init];
@@ -91,8 +124,30 @@ NSString * const cotvncFullScreenBarPrefsDidChangeNotification = @"cotvncFullScr
 		
 		if ( badPrefsVersion )
 			[defaults setObject: [NSNumber numberWithInt: kPrefsVersion] forKey: kPrefs_Version_Key];
+
+		mLastEffectiveLowPowerMode = [self isLowPowerModeEffective];
+		if (@available(macOS 12.0, *)) {
+			[[NSNotificationCenter defaultCenter] addObserver:self
+			                                         selector:@selector(_handleSystemPowerStateDidChange:)
+			                                             name:NSProcessInfoPowerStateDidChangeNotification
+			                                           object:nil];
+		}
+		mPowerSourceRunLoopSource = IOPSNotificationCreateRunLoopSource(PowerSourceDidChangeCallback, (__bridge void *)self);
+		if (mPowerSourceRunLoopSource) {
+			CFRunLoopAddSource(CFRunLoopGetMain(), mPowerSourceRunLoopSource, kCFRunLoopCommonModes);
+		}
 	}
 	return self;
+}
+
+- (void)dealloc
+{
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
+	if (mPowerSourceRunLoopSource) {
+		CFRunLoopRemoveSource(CFRunLoopGetMain(), mPowerSourceRunLoopSource, kCFRunLoopCommonModes);
+		CFRelease(mPowerSourceRunLoopSource);
+		mPowerSourceRunLoopSource = NULL;
+	}
 }
 
 
@@ -333,6 +388,104 @@ NSString * const cotvncFullScreenBarPrefsDidChangeNotification = @"cotvncFullScr
 	[defaults setDouble:clamped forKey:kPrefs_FullScreenBarNormalizedX_Key];
 }
 
+- (void)_syncLowPowerControls
+{
+	if (!mWindow) {
+		return;
+	}
+	LowPowerModeSetting lpSetting = [self lowPowerModeSetting];
+	if (mLowPowerModePopup) {
+		[mLowPowerModePopup selectItemWithTag:lpSetting];
+	}
+	if (mLowPowerOnBatteryCheckbox) {
+		[mLowPowerOnBatteryCheckbox setState:[self lowPowerOnBattery] ? NSControlStateValueOn : NSControlStateValueOff];
+		[mLowPowerOnBatteryCheckbox setEnabled:(lpSetting == LowPowerModeSettingAuto)];
+	}
+}
+
+- (void)_notifyIfEffectiveLowPowerModeChanged
+{
+	BOOL effective = [self isLowPowerModeEffective];
+	if (effective != mLastEffectiveLowPowerMode) {
+		mLastEffectiveLowPowerMode = effective;
+		[[NSNotificationCenter defaultCenter] postNotificationName:cotvncLowPowerModeDidChangeNotification object:self];
+	}
+}
+
+- (void)_handleSystemPowerStateDidChange:(NSNotification *)notification
+{
+	(void)notification;
+	[self _notifyIfEffectiveLowPowerModeChanged];
+}
+
+- (LowPowerModeSetting)lowPowerModeSetting
+{
+	NSInteger raw = [[NSUserDefaults standardUserDefaults] integerForKey:kPrefs_LowPowerMode_Key];
+	if (raw < LowPowerModeSettingOff || raw > LowPowerModeSettingOn) {
+		return LowPowerModeSettingAuto;
+	}
+	return (LowPowerModeSetting)raw;
+}
+
+- (void)setLowPowerModeSetting:(LowPowerModeSetting)setting
+{
+	if (setting < LowPowerModeSettingOff || setting > LowPowerModeSettingOn) {
+		setting = LowPowerModeSettingAuto;
+	}
+	[[NSUserDefaults standardUserDefaults] setInteger:setting forKey:kPrefs_LowPowerMode_Key];
+	[self _syncLowPowerControls];
+	BOOL effective = [self isLowPowerModeEffective];
+	mLastEffectiveLowPowerMode = effective;
+	[[NSNotificationCenter defaultCenter] postNotificationName:cotvncLowPowerModeDidChangeNotification object:self];
+}
+
+- (BOOL)lowPowerOnBattery
+{
+	return [[NSUserDefaults standardUserDefaults] boolForKey:kPrefs_LowPowerOnBattery_Key];
+}
+
+- (void)setLowPowerOnBattery:(BOOL)enabled
+{
+	[[NSUserDefaults standardUserDefaults] setBool:enabled forKey:kPrefs_LowPowerOnBattery_Key];
+	[self _syncLowPowerControls];
+	[self _notifyIfEffectiveLowPowerModeChanged];
+}
+
+- (BOOL)isLowPowerModeEffective
+{
+	LowPowerModeSetting setting = [self lowPowerModeSetting];
+	if (setting == LowPowerModeSettingOn) {
+		return YES;
+	}
+	if (setting == LowPowerModeSettingOff) {
+		return NO;
+	}
+	if (@available(macOS 12.0, *)) {
+		if ([[NSProcessInfo processInfo] isLowPowerModeEnabled]) {
+			return YES;
+		}
+	}
+	if ([self lowPowerOnBattery] && IsRunningOnBatteryPower()) {
+		return YES;
+	}
+	return NO;
+}
+
+- (float)lowPowerFrontFrameInterval
+{
+	return 1.0f / 15.0f;
+}
+
+- (float)lowPowerBoostFrameInterval
+{
+	return 1.0f / 30.0f;
+}
+
+- (float)lowPowerOtherFrameInterval
+{
+	return 0.5f;
+}
+
 
 #pragma mark -
 #pragma mark Preferences Window
@@ -342,6 +495,7 @@ NSString * const cotvncFullScreenBarPrefsDidChangeNotification = @"cotvncFullScr
 {
 	[self _setupWindow];
 	[self _syncFullScreenBarCheckboxes];
+	[self _syncLowPowerControls];
 	[mWindow makeKeyAndOrderFront: nil];
 }
 
@@ -374,6 +528,22 @@ NSString * const cotvncFullScreenBarPrefsDidChangeNotification = @"cotvncFullScr
 - (IBAction)autoCollapseFullScreenBarChanged:(NSButton *)sender
 {
 	[self setAutoCollapseFullScreenControlBar:([sender state] == NSControlStateValueOn)];
+}
+
+- (IBAction)lowPowerModeSettingChanged:(id)sender
+{
+	NSInteger tag = LowPowerModeSettingAuto;
+	if ([sender isKindOfClass:[NSPopUpButton class]]) {
+		tag = [[(NSPopUpButton *)sender selectedItem] tag];
+	} else if ([sender respondsToSelector:@selector(tag)]) {
+		tag = [sender tag];
+	}
+	[self setLowPowerModeSetting:(LowPowerModeSetting)tag];
+}
+
+- (IBAction)lowPowerOnBatteryChanged:(NSButton *)sender
+{
+	[self setLowPowerOnBattery:([sender state] == NSControlStateValueOn)];
 }
 
 @end

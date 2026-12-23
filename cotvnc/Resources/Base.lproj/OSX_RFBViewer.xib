@@ -149,6 +149,27 @@
                                     <action selector="toggleArdRemoteAudioMute:" target="-1" id="ard-audio-act-1"/>
                                 </connections>
                             </menuItem>
+                            <menuItem title="Low-Power Mode" id="lpm-menu-item">
+                                <menu key="submenu" title="Low-Power Mode" id="lpm-submenu">
+                                    <items>
+                                        <menuItem title="Off" id="lpm-menu-off">
+                                            <connections>
+                                                <action selector="setLowPowerMode:" target="1367" id="lpm-act-off"/>
+                                            </connections>
+                                        </menuItem>
+                                        <menuItem title="Automatic" tag="1" id="lpm-menu-auto">
+                                            <connections>
+                                                <action selector="setLowPowerMode:" target="1367" id="lpm-act-auto"/>
+                                            </connections>
+                                        </menuItem>
+                                        <menuItem title="On" tag="2" id="lpm-menu-on">
+                                            <connections>
+                                                <action selector="setLowPowerMode:" target="1367" id="lpm-act-on"/>
+                                            </connections>
+                                        </menuItem>
+                                    </items>
+                                </menu>
+                            </menuItem>
                             <menuItem isSeparatorItem="YES" id="1019">
                                 <modifierMask key="keyEquivalentModifierMask" command="YES"/>
                             </menuItem>

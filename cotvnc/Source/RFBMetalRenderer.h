@@ -41,11 +41,26 @@ NS_ASSUME_NONNULL_BEGIN
              displayScale:(CGFloat)displayScale
                      tint:(nullable NSColor *)tint;
 
++ (BOOL)renderFrameBuffer:(FrameBuffer *)frameBuffer
+                  inLayer:(CAMetalLayer *)metalLayer
+               viewBounds:(NSRect)bounds
+            monitorOrigin:(NSPoint)monitorOrigin
+             displayScale:(CGFloat)displayScale
+                     tint:(nullable NSColor *)tint
+                 lowPower:(BOOL)lowPower;
+
 + (BOOL)renderPixelBuffer:(CVPixelBufferRef)pixelBuffer
                   inLayer:(CAMetalLayer *)metalLayer
                viewBounds:(NSRect)bounds
              displayScale:(CGFloat)displayScale
                      tint:(nullable NSColor *)tint;
+
++ (BOOL)renderPixelBuffer:(CVPixelBufferRef)pixelBuffer
+                  inLayer:(CAMetalLayer *)metalLayer
+               viewBounds:(NSRect)bounds
+             displayScale:(CGFloat)displayScale
+                     tint:(nullable NSColor *)tint
+                 lowPower:(BOOL)lowPower;
 
 @end
 

@@ -26,6 +26,8 @@ NSString *kPrefs_FullScreenBarBottomEdge_Key = @"FullScreenControlBarBottomEdge"
 NSString *kPrefs_FullScreenBarEdge_Key = @"FullScreenControlBarEdge";
 NSString *kPrefs_FullScreenBarNormalizedX_Key = @"FullScreenControlBarNormalizedX";
 NSString *kPrefs_FullScreenBarPerScreenLayout_Key = @"FullScreenControlBarPerScreenLayout";
+NSString *kPrefs_LowPowerMode_Key = @"LowPowerModeSetting";
+NSString *kPrefs_LowPowerOnBattery_Key = @"LowPowerOnBattery";
 
 
 // Note: Preference Keys that start with "Listener"
@@ -144,6 +146,15 @@ NSString *kPrefs_FullScreenBarPerScreenLayout_Key = @"FullScreenControlBarPerScr
 	[mShowFullScreenBarCheckbox setState:showBar ? NSControlStateValueOn : NSControlStateValueOff];
 	[mAutoCollapseFullScreenBarCheckbox setState:[self autoCollapseFullScreenControlBar] ? NSControlStateValueOn : NSControlStateValueOff];
 	[mAutoCollapseFullScreenBarCheckbox setEnabled:showBar];
+
+	LowPowerModeSetting lpSetting = [self lowPowerModeSetting];
+	if (mLowPowerModePopup) {
+		[mLowPowerModePopup selectItemWithTag:lpSetting];
+	}
+	if (mLowPowerOnBatteryCheckbox) {
+		[mLowPowerOnBatteryCheckbox setState:[self lowPowerOnBattery] ? NSControlStateValueOn : NSControlStateValueOff];
+		[mLowPowerOnBatteryCheckbox setEnabled:(lpSetting == LowPowerModeSettingAuto)];
+	}
 }
 
 @end

@@ -56,6 +56,9 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 		[[NSNotificationCenter defaultCenter] addObserver:sInstance
 												 selector:@selector(applicationWillTerminate:)
 													 name:NSApplicationWillTerminateNotification object:NSApp];
+		[[NSNotificationCenter defaultCenter] addObserver:sInstance
+												 selector:@selector(lowPowerModeDidChange:)
+													 name:cotvncLowPowerModeDidChangeNotification object:nil];
 	}
 	return sInstance;
 }
@@ -832,14 +835,20 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 	}
 }
 
+- (void)lowPowerModeDidChange:(NSNotification *)notification
+{
+    (void)notification;
+    for (Session *session in [sessions copy]) {
+        [session refreshPowerPolicy];
+    }
+}
+
 - (void)setFrontWindowUpdateInterval: (NSTimeInterval)interval
 {
-	NSEnumerator *enumerator = [sessions objectEnumerator];
-    Session      *session;
-	
-	while (session = [enumerator nextObject]) {
+	(void)interval;
+	for (Session *session in [sessions copy]) {
 		if ([session hasKeyWindow]) {
-			[session setFrameBufferUpdateSeconds: interval];
+			[session refreshPowerPolicy];
 			break;
 		}
 	}
@@ -847,12 +856,10 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 
 - (void)setOtherWindowUpdateInterval: (NSTimeInterval)interval
 {
-	NSEnumerator *enumerator = [sessions objectEnumerator];
-    Session      *session;
-	
-	while (session = [enumerator nextObject]) {
+	(void)interval;
+	for (Session *session in [sessions copy]) {
 		if (![session hasKeyWindow]) {
-			[session setFrameBufferUpdateSeconds: interval];
+			[session refreshPowerPolicy];
 		}
 	}
 }

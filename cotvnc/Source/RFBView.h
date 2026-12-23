@@ -38,6 +38,13 @@
     NSPoint         _monitorOrigin;
     CGFloat         _displayScale;
     BOOL            _useMetal;
+    BOOL            _lowPowerMode;
+    NSTimeInterval  _minRenderInterval;
+    NSTimeInterval  _inputBoostRenderInterval;
+    CFAbsoluteTime  _inputBoostUntil;
+    CFAbsoluteTime  _lastRenderTime;
+    BOOL            _deferredDisplayWhileHidden;
+    NSTimer         *_pacedDisplayTimer;
 }
 
 - (void)setFrameBuffer:(id)aBuffer;
@@ -55,6 +62,12 @@
 - (void)setCursorTo: (NSString *)name;
 - (void)setServerCursorTo: (NSCursor *)aCursor;
 - (void)setTint: (NSColor *)aTint;
+- (void)setLowPowerMode:(BOOL)lowPower;
+- (BOOL)lowPowerMode;
+- (void)setMinRenderInterval:(NSTimeInterval)interval;
+- (NSTimeInterval)minRenderInterval;
+- (void)flushDeferredDisplayIfNeeded;
+- (void)noteUserInput;
 
 - (void)concludeDragOperation:(id <NSDraggingInfo>)sender;
 - (unsigned int)draggingEntered:(id <NSDraggingInfo>)sender;
