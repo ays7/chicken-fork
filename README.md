@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="cotvnc/ChickenFork.png" alt="Chicken Fork Logo" width="200" />
+  <img src="cotvnc/winter/ChickenFork.png" alt="Chicken Fork Logo" width="200" />
 </p>
 
 # Chicken Fork
