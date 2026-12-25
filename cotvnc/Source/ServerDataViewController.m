@@ -33,6 +33,7 @@
 #import "ServerDataManager.h"
 #import "ServerStandAlone.h"
 #import "ServerFromPrefs.h"
+#import "Session.h"
 #import "SshWaiter.h"
 
 #define DISPLAY_MAX 50 // numbers >= this are interpreted as a port
@@ -586,6 +587,30 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 
         [displayDescription setStringValue:@""];
 	}
+	[self refreshConnectionState];
+}
+
+- (void)refreshConnectionState
+{
+    if ([self isConnecting] || !connectBtn) {
+        return;
+    }
+
+    Session *existingSession = mServer ? [[RFBConnectionManager sharedManager] activeSessionForServer:mServer] : nil;
+    NSString *title = existingSession ? NSLocalizedString(@"ShowWindow", nil) : NSLocalizedString(@"Connect", nil);
+    NSString *tooltip = existingSession ? NSLocalizedString(@"ConnTip_ShowWindow", nil) : NSLocalizedString(@"ConnTip_Connect", nil);
+    [connectBtn setTitle:title];
+    [connectBtn setToolTip:tooltip];
+
+    NSRect frame = [connectBtn frame];
+    CGFloat rightEdge = NSMaxX(frame);
+    CGFloat fitW = ceil([connectBtn fittingSize].width);
+    CGFloat newW = MAX(120.0, MIN(170.0, fitW));
+    if (fabs(newW - frame.size.width) > 0.5) {
+        frame.origin.x = rightEdge - newW;
+        frame.size.width = newW;
+        [connectBtn setFrame:frame];
+    }
 }
 
 - (void)shortcutEnvironmentChanged:(NSNotification *)notification
@@ -1105,6 +1130,26 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     // needed so that any changes being made now are reflected in server
     [window makeFirstResponder:nil];
 
+    RFBConnectionManager *connMgr = [RFBConnectionManager sharedManager];
+    Session *existingSession = [connMgr activeSessionForServer:mServer];
+    if (existingSession) {
+        if (superController) {
+            [superController connectionDone];
+        } else if (selfTerminate) {
+            [[self window] close];
+        }
+        [connMgr activateSession:existingSession];
+        return;
+    }
+
+    AppDelegate *appDelegate = (AppDelegate *)[NSApp delegate];
+    if ([appDelegate hasPendingDockConnectionForServer:mServer]) {
+        if (superController) {
+            [superController connectionDone];
+        }
+        return;
+    }
+
     if ([mServer doYouSupport:EDIT_ADDRESS]) {
         NSString *trimmedHost = [[hostName stringValue] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         if ([trimmedHost length] == 0) {
@@ -1205,14 +1250,12 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
 	[connectIndicatorText display];
     [self setSaveCheckboxIsVisible: saveCheckboxWasVisible];
 
+    connectionWaiter = nil;
     [self updateView:nil];
     [superController setControlsEnabled: YES];
-    [connectBtn setTitle: NSLocalizedString(@"Connect", nil)];
     [connectBtn setAction: @selector(connectToServer:)];
     [connectBtn setKeyEquivalent:@"\r"];
     [connectBtn setKeyEquivalentModifierMask:0];
-
-    connectionWaiter = nil;
 }
 
 /* Disables or enables controls as part of connection attempt */

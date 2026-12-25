@@ -462,6 +462,8 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 
 - (void)showConnectionDialog: (id)sender
 {
+	[serverList reloadData];
+	[mServerCtrler refreshConnectionState];
 	[[self window] makeFirstResponder: serverListBox];
 	[[self window] makeKeyAndOrderFront:self];
 }
@@ -582,6 +584,8 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
     id keepAlive = aConnection;
     (void)keepAlive;
     [sessions removeObject:aConnection];
+    [serverList reloadData];
+    [mServerCtrler refreshConnectionState];
     [[NSNotificationCenter defaultCenter] postNotificationName:cotvncTouchBarNeedsUpdateNotification object:nil];
 	if ( !_isTerminating && 0 == [sessions count] ) {
         if ( mRunningFromCommandLine ) 
@@ -613,6 +617,8 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 {
     Session *sess = [[Session alloc] initWithConnection:theConnection];
     [sessions addObject:sess];
+    [serverList reloadData];
+    [mServerCtrler refreshConnectionState];
     [[NSNotificationCenter defaultCenter] postNotificationName:cotvncTouchBarNeedsUpdateNotification object:nil];
 }
 
@@ -676,7 +682,13 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 	if( serverList == aTableView )
 	{
 		NSString *name = [mOrderedServerNames objectAtIndex:rowIndex];
-		if ([[aTableColumn identifier] isEqualToString:@"shortcut"])
+		NSString *colId = [aTableColumn identifier];
+		if ([colId isEqualToString:@"status"])
+		{
+			id<IServerData> server = [[ServerDataManager sharedInstance] getServerWithName:name];
+			return ([self activeSessionForServer:server] != nil) ? @"\u25CF" : @"";
+		}
+		if ([colId isEqualToString:@"shortcut"])
 		{
 			id<IServerData> server = [[ServerDataManager sharedInstance] getServerWithName:name];
 			if (server && [server respondsToSelector:@selector(shortcutEnabled)] && [server shortcutEnabled])
@@ -703,7 +715,8 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 
 	if( serverList == aTableView )
 	{
-		if ([[tableColumn identifier] isEqualToString:@"shortcut"])
+		NSString *colId = [tableColumn identifier];
+		if ([colId isEqualToString:@"status"] || [colId isEqualToString:@"shortcut"])
 		{
 			return NO;
 		}
@@ -721,18 +734,29 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 
 - (void)tableView:(NSTableView *)aTableView willDisplayCell:(id)aCell forTableColumn:(NSTableColumn *)aTableColumn row:(NSInteger)rowIndex
 {
-	if (aTableView != serverList || ![[aTableColumn identifier] isEqualToString:@"shortcut"]) {
+	if (aTableView != serverList || ![aCell isKindOfClass:[NSTextFieldCell class]]) {
 		return;
 	}
-	if (![aCell isKindOfClass:[NSTextFieldCell class]]) {
-		return;
-	}
-	NSTextFieldCell *textCell = (NSTextFieldCell *)aCell;
 	if (rowIndex < 0 || rowIndex >= (NSInteger)[mOrderedServerNames count]) {
 		return;
 	}
+	NSString *colId = [aTableColumn identifier];
+	NSTextFieldCell *textCell = (NSTextFieldCell *)aCell;
 	NSString *name = [mOrderedServerNames objectAtIndex:(NSUInteger)rowIndex];
 	id<IServerData> server = [[ServerDataManager sharedInstance] getServerWithName:name];
+
+	if ([colId isEqualToString:@"status"]) {
+		Session *sess = [self activeSessionForServer:server];
+		if (sess) {
+			[textCell setTextColor:([sess isConnected] ? [NSColor systemGreenColor] : [NSColor systemOrangeColor])];
+			[textCell setFont:[NSFont systemFontOfSize:9.0]];
+		}
+		return;
+	}
+
+	if (![colId isEqualToString:@"shortcut"]) {
+		return;
+	}
 	NSString *conflict = [[ServerDataManager sharedInstance] conflictDescriptionForServer:server];
 	if (conflict) {
 		[textCell setTextColor:[NSColor systemRedColor]];
@@ -746,15 +770,27 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 
 - (NSString *)tableView:(NSTableView *)aTableView toolTipForCell:(NSCell *)aCell rect:(NSRectPointer)rect tableColumn:(NSTableColumn *)aTableColumn row:(NSInteger)row mouseLocation:(NSPoint)mouseLocation
 {
-	if (aTableView != serverList || ![[aTableColumn identifier] isEqualToString:@"shortcut"]) {
+	if (aTableView != serverList) {
 		return nil;
 	}
 	if (row < 0 || row >= (NSInteger)[mOrderedServerNames count]) {
 		return nil;
 	}
+	NSString *colId = [aTableColumn identifier];
 	NSString *name = [mOrderedServerNames objectAtIndex:(NSUInteger)row];
 	id<IServerData> server = [[ServerDataManager sharedInstance] getServerWithName:name];
-	return [[ServerDataManager sharedInstance] conflictDescriptionForServer:server];
+
+	if ([colId isEqualToString:@"status"]) {
+		Session *sess = [self activeSessionForServer:server];
+		if (!sess) {
+			return nil;
+		}
+		return NSLocalizedString([sess isConnected] ? @"ConnTip_ServerStatusConnected" : @"ConnTip_ServerStatusReconnecting", nil);
+	}
+	if ([colId isEqualToString:@"shortcut"]) {
+		return [[ServerDataManager sharedInstance] conflictDescriptionForServer:server];
+	}
+	return nil;
 }
 
 - (BOOL)tableView:(NSTableView *)aTableView shouldSelectRow:(int)row
@@ -891,9 +927,57 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 	[serverList reloadData];
 }
 
+- (Session *)activeSessionForServer:(id<IServerData>)server
+{
+    if (!server) {
+        return nil;
+    }
+    NSString *serverName = [server name];
+    NSString *untitled = NSLocalizedString(@"RFBUntitledServerName", nil);
+    BOOL matchByName = (serverName != nil && [serverName length] > 0 &&
+                        (!untitled || ![serverName isEqualToString:untitled]));
+
+    for (Session *sess in sessions) {
+        if (![sess window]) {
+            continue;
+        }
+        if ([sess server] == server) {
+            return sess;
+        }
+        if (matchByName) {
+            NSString *pName = [sess serverProfileName];
+            if (pName && [pName isEqualToString:serverName]) {
+                return sess;
+            }
+        }
+    }
+    return nil;
+}
+
+- (Session *)activeSessionForServerName:(NSString *)serverName
+{
+    if (!serverName || [serverName length] == 0) {
+        return nil;
+    }
+    NSString *untitled = NSLocalizedString(@"RFBUntitledServerName", nil);
+    if (untitled && [serverName isEqualToString:untitled]) {
+        return nil;
+    }
+    for (Session *sess in sessions) {
+        if (![sess window]) {
+            continue;
+        }
+        NSString *pName = [sess serverProfileName];
+        if (pName && [pName isEqualToString:serverName]) {
+            return sess;
+        }
+    }
+    return nil;
+}
+
 - (void)activateSession:(Session *)session
 {
-    if (!session || ![session isConnected]) {
+    if (!session) {
         return;
     }
     NSWindow *targetWindow = [session window];
@@ -912,13 +996,13 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
         return;
     }
 
-    NSString *serverName = [server name];
-    Session *activeSession = [[TouchBarController sharedController] activeSessionForServerName:serverName];
+    Session *activeSession = [self activeSessionForServer:server];
     if (activeSession && [activeSession window]) {
         [self activateSession:activeSession];
         return;
     }
 
+    NSString *serverName = [server name];
     if ([[self window] isVisible] && ![mServerCtrler isConnecting] && [self selectServerByName:serverName]) {
         [self selectedHostChanged];
         [mServerCtrler connectToServer:nil];
@@ -959,7 +1043,7 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
         NSUInteger currentMatchIdx = NSNotFound;
         for (NSUInteger i = 0; i < [matches count]; i++) {
             id<IServerData> candidate = [matches objectAtIndex:i];
-            Session *sess = [[TouchBarController sharedController] activeSessionForServerName:[candidate name]];
+            Session *sess = [self activeSessionForServer:candidate];
             if (sess && [sess window] == keyWindow) {
                 currentMatchIdx = i;
                 break;
@@ -969,7 +1053,7 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
             target = [matches objectAtIndex:(currentMatchIdx + 1) % [matches count]];
         } else {
             for (id<IServerData> candidate in matches) {
-                Session *sess = [[TouchBarController sharedController] activeSessionForServerName:[candidate name]];
+                Session *sess = [self activeSessionForServer:candidate];
                 if (sess && [sess window]) {
                     target = candidate;
                     break;
@@ -987,15 +1071,15 @@ static NSString *kPrefs_LastHost_Key = @"RFBLastHost";
 
 - (void)connectToSavedServerByName:(NSString *)serverName
 {
-    Session *activeSession = [[TouchBarController sharedController] activeSessionForServerName:serverName];
-    if (activeSession && [activeSession window]) {
-        [self activateSession:activeSession];
+    id<IServerData> server = [[ServerDataManager sharedInstance] getServerWithName:serverName];
+    if (server) {
+        [self activateOrConnectServer:server];
         return;
     }
-    
-    if ([self selectServerByName:serverName]) {
-        [self selectedHostChanged];
-        [mServerCtrler connectToServer:nil];
+
+    Session *activeSession = [self activeSessionForServerName:serverName];
+    if (activeSession && [activeSession window]) {
+        [self activateSession:activeSession];
     }
 }
 

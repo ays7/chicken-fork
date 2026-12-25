@@ -254,13 +254,17 @@ static BOOL IsWinterIconDate(NSDate *date)
 			  keyEquivalent:@""];
 
 	enumerator = [[serverManager sortedServerNames] objectEnumerator];
+	RFBConnectionManager *connMgr = [RFBConnectionManager sharedManager];
 	while (s = [enumerator nextObject]) {
-		NSMenuItem	*item =  [dockMenu addItemWithTitle:s
+		id<IServerData> server = [serverManager getServerWithName:s];
+		BOOL isActive = ([connMgr activeSessionForServer:server] != nil);
+		NSString *title = isActive ? [NSString stringWithFormat:@"\u25CF %@", s] : s;
+		NSMenuItem	*item =  [dockMenu addItemWithTitle:title
 										action:@selector(connectClicked:)
 										keyEquivalent:@""];
 
 		[item setTarget:self];
-        [item setRepresentedObject:[serverManager getServerWithName:s]];
+        [item setRepresentedObject:server];
         [item setIndentationLevel:1];
 	}
 
@@ -276,10 +280,11 @@ static BOOL IsWinterIconDate(NSDate *date)
 
 - (void)connectClicked: (id)sender
 {
-    DockConnection      *conn;
-
-    conn = [[DockConnection alloc] initWithServer:[sender representedObject]];
-    [dockConnections addObject:conn];
+    id<IServerData> server = [sender representedObject];
+    if (!server) {
+        return;
+    }
+    [[RFBConnectionManager sharedManager] activateOrConnectServer:server];
 }
 
 - (void)addDockConnection:(DockConnection *)conn

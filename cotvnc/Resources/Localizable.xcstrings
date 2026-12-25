@@ -2436,6 +2436,76 @@
         }
       }
     },
+    "ConnTip_ServerStatusConnected" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecté"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connesso"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続中"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підключено"
+          }
+        }
+      }
+    },
+    "ConnTip_ServerStatusReconnecting" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnecting…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnexion…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riconnessione…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再接続中…"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повторне підключення…"
+          }
+        }
+      }
+    },
     "ConnTip_Shared" : {
       "localizations" : {
         "en" : {
@@ -2534,6 +2604,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Клацніть і натисніть будь-яку комбінацію модифікатора з клавішею (наприклад, ⌘1 або ⌘⇧M), щоб записати власне сполучення. Натисніть Esc для скасування або Delete / × для очищення; конфлікти з іншими підключеннями чи пунктами меню підсвічуються червоним."
+          }
+        }
+      }
+    },
+    "ConnTip_ShowWindow" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bring the existing session window for the selected server to the front (shortcut: Return)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche au premier plan la fenêtre de session existante pour le serveur sélectionné (raccourci : Retour)."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Porta in primo piano la finestra di sessione esistente per il server selezionato (scorciatoia: Invio)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択中のサーバの既存セッションウィンドウを前面に表示します（ショートカット: Return）。"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Виводить наявне вікно сесії для вибраного сервера на передній план (клавіша: Return)."
           }
         }
       }
@@ -6068,6 +6172,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сеанс"
+          }
+        }
+      }
+    },
+    "ShowWindow" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Window"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher la fenêtre"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra finestra"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウィンドウを表示"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показати вікно"
           }
         }
       }

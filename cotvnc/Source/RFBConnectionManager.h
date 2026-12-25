@@ -96,6 +96,8 @@
 - (void)setLaunchedByURL:(bool)launchedByURL;
 
 - (NSArray *)sessions;
+- (Session *)activeSessionForServer:(id<IServerData>)server;
+- (Session *)activeSessionForServerName:(NSString *)serverName;
 - (void)activateSession:(Session *)session;
 - (void)connectToSavedServerByName:(NSString *)serverName;
 - (void)activateOrConnectServer:(id<IServerData>)server;

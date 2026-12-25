@@ -123,19 +123,7 @@ static NSTouchBarItemIdentifier cotvncTouchBarServerScrubber = @"net.sourceforge
 
 - (Session *)activeSessionForServerName:(NSString *)serverName
 {
-    if (!serverName || [serverName length] == 0) {
-        return nil;
-    }
-    NSArray *sessions = [[RFBConnectionManager sharedManager] sessions];
-    for (Session *sess in sessions) {
-        if ([sess isConnected]) {
-            NSString *pName = [sess serverProfileName];
-            if (pName && [pName isEqualToString:serverName]) {
-                return sess;
-            }
-        }
-    }
-    return nil;
+    return [[RFBConnectionManager sharedManager] activeSessionForServerName:serverName];
 }
 
 #pragma mark - NSTouchBarDelegate

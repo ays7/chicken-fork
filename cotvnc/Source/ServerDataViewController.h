@@ -131,5 +131,6 @@
 - (void)setSaveCheckboxIsVisible:(BOOL)visible;
 - (void)setSuperController:(RFBConnectionManager *)aSuperController;
 - (BOOL)isConnecting;
+- (void)refreshConnectionState;
 
 @end
