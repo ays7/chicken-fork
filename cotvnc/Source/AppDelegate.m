@@ -21,6 +21,18 @@
 #import "ServerStandAlone.h"
 #import "IServerData.h"
 
+static BOOL IsWinterIconDate(NSDate *date)
+{
+    if (!date) {
+        return NO;
+    }
+    NSCalendar *gregorian = [[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
+    gregorian.timeZone = [NSTimeZone localTimeZone];
+    NSDateComponents *components = [gregorian components:(NSCalendarUnitMonth | NSCalendarUnitDay) fromDate:date];
+    return (components.month == 12 && components.day >= 12) ||
+           (components.month == 1 && components.day <= 8);
+}
+
 @implementation AppDelegate
 
 @synthesize mInfoVersionNumber;
@@ -31,6 +43,31 @@
         dockConnections = [[NSMutableArray alloc] init];
 
     return self;
+}
+
+- (void)dealloc
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSCalendarDayChangedNotification object:nil];
+}
+
+- (void)updateSeasonalApplicationIcon
+{
+    if (IsWinterIconDate([NSDate date])) {
+        NSURL *winterIconURL = [[NSBundle mainBundle] URLForResource:@"icon-winter" withExtension:@"icns"];
+        NSImage *winterIcon = winterIconURL ? [[NSImage alloc] initWithContentsOfURL:winterIconURL] : nil;
+        if (winterIcon) {
+            [NSApp setApplicationIconImage:winterIcon];
+            return;
+        }
+    }
+    [NSApp setApplicationIconImage:nil];
+}
+
+- (void)calendarDayDidChange:(NSNotification *)aNotification
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self updateSeasonalApplicationIcon];
+    });
 }
 
 /* This will copy the Chicken of the VNC preferences file to a Chicken file, if
@@ -71,6 +108,11 @@
 - (void)applicationWillFinishLaunching:(NSNotification *)aNotification
 {
     [self copyCotvncPrefs];
+    [self updateSeasonalApplicationIcon];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(calendarDayDidChange:)
+                                                 name:NSCalendarDayChangedNotification
+                                               object:nil];
 	// make sure our singleton key equivalent manager is initialized, otherwise, it won't watch the frontmost window
 	[KeyEquivalentManager defaultManager];
 }
