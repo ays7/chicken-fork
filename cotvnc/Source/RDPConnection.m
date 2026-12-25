@@ -131,6 +131,7 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
 @interface RDPConnection ()
 {
     NSLock *inputLock;
+    NSLock *frameAckLock;
     RDPFrameAckQueue _frameAckQueue;
     int64_t _lastPausedRecoverCheckMs;
     int64_t _lastInputFailLogMs;
@@ -177,6 +178,7 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
         stopEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
         wakeEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
         inputLock = [[NSLock alloc] init];
+        frameAckLock = [[NSLock alloc] init];
         clipboardLock = [[NSLock alloc] init];
         dirtyLock = [[NSLock alloc] init];
         RDPFrameAckQueueReset(&_frameAckQueue);
@@ -207,6 +209,7 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
         stopEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
         wakeEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
         inputLock = [[NSLock alloc] init];
+        frameAckLock = [[NSLock alloc] init];
         clipboardLock = [[NSLock alloc] init];
         dirtyLock = [[NSLock alloc] init];
         RDPFrameAckQueueReset(&_frameAckQueue);
@@ -863,12 +866,20 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
             BOOL lowPowerNow = __atomic_load_n(&self->_lowPowerMode, __ATOMIC_ACQUIRE);
             BOOL pausedNow = __atomic_load_n(&self->_displayPaused, __ATOMIC_ACQUIRE);
             BOOL manualNow = __atomic_load_n(&self->_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
+            BOOL manualRefreshNow = __atomic_load_n(&self->_manualRefreshPending, __ATOMIC_ACQUIRE);
             uint32_t idleTimeoutMs = (lowPowerNow || pausedNow || manualNow) ? 1000u : 250u;
             double ackInterval = [self _effectiveProtocolFrameInterval];
-            DWORD timeoutMs = RDPFrameAckNextWaitMs(self->_lastFrameAckTime,
+            CFAbsoluteTime lastAckTime = 0.0;
+            BOOL hasQueuedAcks = NO;
+            [self->frameAckLock lock];
+            lastAckTime = self->_lastFrameAckTime;
+            hasQueuedAcks = (self->_frameAckQueue.count > 0u);
+            [self->frameAckLock unlock];
+            BOOL canFlushQueued = hasQueuedAcks && (!pausedNow && (!manualNow || manualRefreshNow));
+            DWORD timeoutMs = RDPFrameAckNextWaitMs(lastAckTime,
                                                     CFAbsoluteTimeGetCurrent(),
                                                     ackInterval,
-                                                    (self->_frameAckQueue.count > 0u),
+                                                    canFlushQueued ? true : false,
                                                     idleTimeoutMs);
             DWORD waitRes = WaitForMultipleObjects(count, handles, FALSE, timeoutMs);
             if (waitRes == WAIT_FAILED)
@@ -1073,7 +1084,7 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
 
 - (void)_flushPendingFrameAcksLocked:(rdpContext *)ctx forceAll:(BOOL)forceAll
 {
-    if (_frameAckQueue.count == 0u || !ctx)
+    if (!ctx)
         return;
 
     BOOL paused = __atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE);
@@ -1081,30 +1092,31 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
     BOOL manualRefresh = __atomic_load_n(&_manualRefreshPending, __ATOMIC_ACQUIRE);
     double interval = [self _effectiveProtocolFrameInterval];
 
-    if (forceAll || (!paused && !manual && interval <= 0.0) || manualRefresh)
+    [frameAckLock lock];
+    if (_frameAckQueue.count > 0u)
     {
-        RDPPendingFrameAck item;
-        while (RDPFrameAckQueuePop(&_frameAckQueue, &item))
+        if (forceAll || (!paused && !manual && interval <= 0.0) || manualRefresh)
         {
-            [self _sendSingleFrameAckLocked:&item context:ctx];
+            RDPPendingFrameAck item;
+            while (RDPFrameAckQueuePop(&_frameAckQueue, &item))
+            {
+                [self _sendSingleFrameAckLocked:&item context:ctx];
+            }
         }
-        return;
-    }
-
-    if (paused || manual)
-    {
-        return;
-    }
-
-    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-    if (_lastFrameAckTime <= 0.0 || (now - _lastFrameAckTime) >= (interval - 0.002))
-    {
-        RDPPendingFrameAck item;
-        if (RDPFrameAckQueuePop(&_frameAckQueue, &item))
+        else if (!paused && !manual)
         {
-            [self _sendSingleFrameAckLocked:&item context:ctx];
+            CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+            if (_lastFrameAckTime <= 0.0 || (now - _lastFrameAckTime) >= (interval - 0.002))
+            {
+                RDPPendingFrameAck item;
+                if (RDPFrameAckQueuePop(&_frameAckQueue, &item))
+                {
+                    [self _sendSingleFrameAckLocked:&item context:ctx];
+                }
+            }
         }
     }
+    [frameAckLock unlock];
 }
 
 - (void)_syncSuppressOutputLocked:(rdpContext *)ctx
@@ -1136,6 +1148,7 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
         return;
 
     rdpChickenContext *c = (rdpChickenContext *)freerdpContext;
+    [frameAckLock lock];
     c->original_GfxEndFrame = gfx->EndFrame;
     gfx->OnOpen = rdp_gfx_OnOpen;
     gfx->EndFrame = rdp_gfx_EndFrame;
@@ -1143,13 +1156,16 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
     _gfxTotalFramesDecoded = 0;
     _lastFrameAckTime = 0.0;
     RDPFrameAckQueueReset(&_frameAckQueue);
+    [frameAckLock unlock];
 }
 
 - (void)detachGraphicsPipelinePacing
 {
+    [frameAckLock lock];
     gfxContext = NULL;
     _gfxTotalFramesDecoded = 0;
     RDPFrameAckQueueReset(&_frameAckQueue);
+    [frameAckLock unlock];
 }
 
 - (UINT)handleGfxEndFrame:(const RDPGFX_END_FRAME_PDU *)endFrame gfx:(RdpgfxClientContext *)gfx
@@ -1167,13 +1183,15 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
         }
     }
 
-    _gfxTotalFramesDecoded++;
-
     BOOL paused = __atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE);
     BOOL manual = __atomic_load_n(&_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
     BOOL manualRefresh = __atomic_load_n(&_manualRefreshPending, __ATOMIC_ACQUIRE);
     double interval = [self _effectiveProtocolFrameInterval];
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    BOOL didQueue = NO;
+
+    [frameAckLock lock];
+    _gfxTotalFramesDecoded++;
 
     BOOL sendNow = NO;
     if (manualRefresh || (!paused && !manual && interval <= 0.0))
@@ -1188,12 +1206,24 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
 
     if (sendNow)
     {
+        RDPPendingFrameAck queued;
+        while (RDPFrameAckQueuePop(&_frameAckQueue, &queued))
+        {
+            [self _sendSingleFrameAckLocked:&queued context:(rdpContext *)freerdpContext];
+        }
         RDPPendingFrameAck item = { endFrame->frameId, _gfxTotalFramesDecoded, false };
         [self _sendSingleFrameAckLocked:&item context:(rdpContext *)freerdpContext];
     }
     else
     {
         RDPFrameAckQueuePush(&_frameAckQueue, endFrame->frameId, _gfxTotalFramesDecoded, false);
+        didQueue = YES;
+    }
+    [frameAckLock unlock];
+
+    if (didQueue)
+    {
+        [self _signalWorkerWake];
     }
 
     return CHANNEL_RC_OK;
@@ -1206,7 +1236,9 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
     BOOL manualRefresh = __atomic_load_n(&_manualRefreshPending, __ATOMIC_ACQUIRE);
     double interval = [self _effectiveProtocolFrameInterval];
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    BOOL didQueue = NO;
 
+    [frameAckLock lock];
     BOOL sendNow = NO;
     if (manualRefresh || (!paused && !manual && interval <= 0.0))
     {
@@ -1220,12 +1252,24 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
 
     if (sendNow)
     {
+        RDPPendingFrameAck queued;
+        while (RDPFrameAckQueuePop(&_frameAckQueue, &queued))
+        {
+            [self _sendSingleFrameAckLocked:&queued context:ctx];
+        }
         RDPPendingFrameAck item = { frameId, 0u, true };
         [self _sendSingleFrameAckLocked:&item context:ctx];
     }
     else
     {
         RDPFrameAckQueuePush(&_frameAckQueue, frameId, 0u, true);
+        didQueue = YES;
+    }
+    [frameAckLock unlock];
+
+    if (didQueue)
+    {
+        [self _signalWorkerWake];
     }
 
     return TRUE;
