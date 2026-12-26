@@ -867,6 +867,8 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
             BOOL pausedNow = __atomic_load_n(&self->_displayPaused, __ATOMIC_ACQUIRE);
             BOOL manualNow = __atomic_load_n(&self->_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
             BOOL manualRefreshNow = __atomic_load_n(&self->_manualRefreshPending, __ATOMIC_ACQUIRE);
+            BOOL protocolPausedNow = lowPowerNow && pausedNow;
+            BOOL protocolManualNow = lowPowerNow && manualNow;
             uint32_t idleTimeoutMs = (lowPowerNow || pausedNow || manualNow) ? 1000u : 250u;
             double ackInterval = [self _effectiveProtocolFrameInterval];
             CFAbsoluteTime lastAckTime = 0.0;
@@ -875,7 +877,7 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
             lastAckTime = self->_lastFrameAckTime;
             hasQueuedAcks = (self->_frameAckQueue.count > 0u);
             [self->frameAckLock unlock];
-            BOOL canFlushQueued = hasQueuedAcks && (!pausedNow && (!manualNow || manualRefreshNow));
+            BOOL canFlushQueued = hasQueuedAcks && (!protocolPausedNow && (!protocolManualNow || manualRefreshNow));
             DWORD timeoutMs = RDPFrameAckNextWaitMs(lastAckTime,
                                                     CFAbsoluteTimeGetCurrent(),
                                                     ackInterval,
@@ -979,12 +981,15 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
 - (double)_effectiveProtocolFrameInterval
 {
     BOOL lowPower = __atomic_load_n(&_lowPowerMode, __ATOMIC_ACQUIRE);
+    if (!lowPower)
+        return 0.0;
+
     uint32_t configuredUs = __atomic_load_n(&_frameBufferUpdateUs, __ATOMIC_ACQUIRE);
     double configured = (double)configuredUs / 1000000.0;
     CFAbsoluteTime boostUntil = _inputBoostUntil;
     double boostInterval = [[PrefController sharedController] lowPowerBoostFrameInterval];
     return PowerEffectiveFrameInterval(configured,
-                                       lowPower ? true : false,
+                                       true,
                                        CFAbsoluteTimeGetCurrent(),
                                        boostUntil,
                                        boostInterval);
@@ -1087,8 +1092,9 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
     if (!ctx)
         return;
 
-    BOOL paused = __atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE);
-    BOOL manual = __atomic_load_n(&_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
+    BOOL lowPower = __atomic_load_n(&_lowPowerMode, __ATOMIC_ACQUIRE);
+    BOOL paused = lowPower && __atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE);
+    BOOL manual = lowPower && __atomic_load_n(&_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
     BOOL manualRefresh = __atomic_load_n(&_manualRefreshPending, __ATOMIC_ACQUIRE);
     double interval = [self _effectiveProtocolFrameInterval];
 
@@ -1124,10 +1130,11 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
     if (!ctx || !ctx->gdi || !isConnected)
         return;
 
+    BOOL lowPower = __atomic_load_n(&_lowPowerMode, __ATOMIC_ACQUIRE);
     BOOL paused = __atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE);
     BOOL manual = __atomic_load_n(&_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
     BOOL manualRefresh = __atomic_load_n(&_manualRefreshPending, __ATOMIC_ACQUIRE);
-    BOOL shouldSuppress = paused || (manual && !manualRefresh);
+    BOOL shouldSuppress = lowPower && (paused || (manual && !manualRefresh));
 
     if (shouldSuppress != _sentSuppressOutput)
     {
@@ -1183,8 +1190,9 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
         }
     }
 
-    BOOL paused = __atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE);
-    BOOL manual = __atomic_load_n(&_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
+    BOOL lowPower = __atomic_load_n(&_lowPowerMode, __ATOMIC_ACQUIRE);
+    BOOL paused = lowPower && __atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE);
+    BOOL manual = lowPower && __atomic_load_n(&_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
     BOOL manualRefresh = __atomic_load_n(&_manualRefreshPending, __ATOMIC_ACQUIRE);
     double interval = [self _effectiveProtocolFrameInterval];
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
@@ -1231,8 +1239,9 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
 
 - (BOOL)handleSurfaceFrameAcknowledge:(UINT32)frameId context:(rdpContext *)ctx
 {
-    BOOL paused = __atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE);
-    BOOL manual = __atomic_load_n(&_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
+    BOOL lowPower = __atomic_load_n(&_lowPowerMode, __ATOMIC_ACQUIRE);
+    BOOL paused = lowPower && __atomic_load_n(&_displayPaused, __ATOMIC_ACQUIRE);
+    BOOL manual = lowPower && __atomic_load_n(&_hasManualFrameBufferUpdates, __ATOMIC_ACQUIRE);
     BOOL manualRefresh = __atomic_load_n(&_manualRefreshPending, __ATOMIC_ACQUIRE);
     double interval = [self _effectiveProtocolFrameInterval];
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
