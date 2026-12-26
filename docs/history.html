@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Chicken Fork Version History: release changelogs for 2027.1.1, 2027.1.0, 2026.12.1, 2026.12, 2026.11, 2026.9, 2026.6, and complete 2002-2011 legacy archive." />
+  <meta name="description" content="Chicken Fork Version History: release changelogs for 2027.1.2, 2027.1.1, 2027.1.0, 2026.12.1, 2026.12, 2026.11, 2026.9, 2026.6, and complete 2002-2011 legacy archive." />
   <link rel="canonical" href="https://ays7.github.io/chicken-fork/history.html" />
   <meta property="og:title" content="Chicken Fork &mdash; History" />
   <meta property="og:url" content="https://ays7.github.io/chicken-fork/history.html" />
@@ -34,7 +34,7 @@
           <svg class="github-icon" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
           <span>GitHub</span>
         </a>
-        <a href="https://github.com/ays7/chicken-fork/releases" target="_blank" rel="noopener noreferrer" class="version-pill" title="View releases on GitHub">v2027.1.1</a>
+        <a href="https://github.com/ays7/chicken-fork/releases" target="_blank" rel="noopener noreferrer" class="version-pill" title="View releases on GitHub">v2027.1.2</a>
       </div>
     </div>
 
@@ -93,8 +93,23 @@
 
     <div class="release-card">
       <div class="release-header">
+        <h3 class="release-title">Version 2027.1.2</h3>
+        <span class="release-date">December 26, 2026 &bull; Latest Release</span>
+      </div>
+      <ul class="release-features">
+        <li><strong>Low-Power Mode (RDP, VNC &amp; ARD)</strong>: Added Off / Automatic / On Low-Power Mode (defaulting to Automatic on battery) with 15 fps update pacing (30 fps boost while typing), pointer motion coalescing, low-power GPU preference, hidden-window output suppression while preserving audio, and localized live status in the <strong>Connection</strong> menu and <strong>Connection Info</strong> window.</li>
+        <li><strong>RDP Reliable UDP Multitransport &amp; Input/Cursor Channels</strong>: Enabled reliable UDP multitransport alongside Mouse Cursor and Core Input dynamic channels for lower-latency direct RDP sessions, with automatic TCP fallback over SSH tunnels or networks blocking UDP 3389.</li>
+        <li><strong>RDP Graphics Pipeline &amp; Visibility Fixes</strong>: Resolved background RDP graphics pipeline freezes and sessions getting stuck paused on visible windows (including Linux <code>gnome-remote-desktop</code> and multi-monitor windows), gating RDP output suppression and frame pacing strictly behind Low-Power Mode.</li>
+        <li><strong>Horizontal &amp; Unified Trackpad Scrolling (VNC &amp; RDP)</strong>: Added native horizontal scrolling and smooth unified two-finger trackpad scrolling with macOS Natural Scrolling and momentum support, tuned VNC scroll sensitivity for older servers, and stopped tracking hover pointer movement after the cursor leaves the session window.</li>
+        <li><strong>Focus Existing Sessions &amp; Hardened Credential Protection</strong>: Re-opening an already-connected server now focuses its existing window instead of opening a duplicate (with sidebar status dots, a localized <strong>Show Window</strong> button, and Dock menu checkmarks); in-memory session passwords are now encrypted with just-in-time decryption and immediate scrubbing, and Keychain passwords are no longer pre-filled into the Connections dialog.</li>
+        <li><strong>Seasonal Winter Icon &amp; Library Upgrades</strong>: Automatically displays the winter holiday icon in the Dock, About panel, and documentation site from December 12 through January 8, and upgraded bundled universal <code>FreeRDP</code> to 3.35.0 and <code>libjpeg-turbo</code> to 3.2.2.</li>
+      </ul>
+    </div>
+
+    <div class="release-card">
+      <div class="release-header">
         <h3 class="release-title">Version 2027.1.1</h3>
-        <span class="release-date">December 15, 2026 &bull; Latest Release</span>
+        <span class="release-date">December 15, 2026</span>
       </div>
       <ul class="release-features">
         <li><strong>ARD High Performance Mode (Apple Silicon, macOS 14+)</strong>: Added native 60 fps hardware-accelerated HEVC 4:4:4 streaming (with H.264 fallback), zero-copy Metal presentation, and stereo AAC-ELD remote audio over encrypted UDP (SRTP) with a <strong>Connection &rarr; Mute Remote Audio</strong> toggle and automatic TCP Virtual Display fallback over SSH tunnels or blocked UDP paths.</li>
@@ -301,7 +316,7 @@
 
     <div class="page-footer">
       <div>&larr; <a href="faq.html">Frequently Asked Questions</a></div>
-      <div>Chicken Fork &copy; 2022&ndash;2026 Alexey Shakula &bull; <a href="https://github.com/ays7/chicken-fork">GitHub</a></div>
+      <div>Chicken Fork &copy; 2022&ndash;2027 Alexey Shakula &bull; <a href="https://github.com/ays7/chicken-fork">GitHub</a></div>
       <div><a href="contact.html">Credits &amp; Contact</a> &rarr;</div>
     </div>
   </main>

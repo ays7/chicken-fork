@@ -16,8 +16,9 @@ Use this skill when attributing new code changes, feature additions, dependency 
 
 | Role | Version | Status | Release Date |
 | :--- | :--- | :--- | :--- |
-| **Active Target** | **`2027.1.1`** | **Prepared (Untagged)** | December 15, 2026 |
-| Latest Shipped | `2027.1.0` | Shipped (IMMUTABLE) | December 12, 2026 |
+| **Active Target** | **`2027.1.2`** | **Prepared (Tagged)** | December 26, 2026 |
+| Latest Shipped | `2027.1.1` | Shipped (IMMUTABLE) | December 15, 2026 |
+| Shipped Release | `2027.1.0` | Shipped (IMMUTABLE) | December 12, 2026 |
 | Shipped Release | `2026.12.1` | Shipped (IMMUTABLE) | November 16, 2026 |
 | Shipped Release | `2026.12` | Shipped (IMMUTABLE) | November 15, 2026 |
 | Shipped Release | `2026.11` | Shipped (IMMUTABLE) | November 2026 |
