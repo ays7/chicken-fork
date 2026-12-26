@@ -49,6 +49,7 @@
 #import "PersistentServer.h"
 #import "PrefController.h"
 #import "Profile.h"
+#import "ProfileDataManager.h"
 #import "ProfileManager.h"
 #import "RFBConnectionManager.h"
 #import "RFBHandshaker.h"
@@ -89,6 +90,12 @@
         ByteBlockReader *versionReader;
 
         _profile = [server profile];
+        if (_profile == nil) {
+            // Without a profile SetEncodings goes out empty, and a later
+            // SetDesktopSize from a client that never announced DesktopSize
+            // crashes TigerVNC's Xvnc.
+            _profile = [[ProfileDataManager sharedInstance] defaultProfile];
+        }
 
         currentReader = nil;
 
