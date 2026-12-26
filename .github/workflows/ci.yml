@@ -1,0 +1,51 @@
+name: Build & Test (Unsigned)
+
+on:
+  pull_request:
+    branches:
+      - main
+      - staging
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build & Test
+    runs-on: macos-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Validate .xcstrings JSON catalogs
+        run: |
+          for f in cotvnc/Resources/*.xcstrings; do
+            python3 -m json.tool "$f" > /dev/null
+          done
+
+      - name: Build Chicken Fork (Unsigned Universal)
+        run: |
+          xcodebuild \
+            -project cotvnc/ChickenFork.xcodeproj \
+            -scheme "Chicken Fork" \
+            -configuration Deployment \
+            -derivedDataPath ./DerivedData \
+            ONLY_ACTIVE_ARCH=NO \
+            ARCHS="x86_64 arm64" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Run unit tests
+        run: |
+          ./scripts/run_clipboard_tests.sh
+          ./scripts/run_scroll_tests.sh
+          ./scripts/run_power_pacing_tests.sh
