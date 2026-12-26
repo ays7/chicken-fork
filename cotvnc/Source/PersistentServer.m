@@ -78,8 +78,13 @@
         }
 
         _viewOnly = [[dict objectForKey:@"viewOnly"] boolValue];
-        _profile = [[ProfileDataManager sharedInstance]
+        // ServerBase's init already selected the default profile. Keep it when
+        // the entry names no profile, or one that no longer exists: a server
+        // without a profile announces no encodings at all.
+        Profile *savedProfile = [[ProfileDataManager sharedInstance]
                             profileForKey:[dict objectForKey:@"lastProfile"]];
+        if (savedProfile)
+            _profile = savedProfile;
 
         _sshHost = [dict objectForKey:@"sshHost"];
         _sshPort = (in_port_t)[[dict objectForKey:@"sshPort"] intValue];
@@ -111,12 +116,16 @@
 		[NSNumber numberWithInt:_rdpScaleFactor],		@"rdpScaleFactor",
 
 		[NSNumber numberWithBool:_viewOnly],            @"viewOnly", 
-		[_profile profileName],							@"lastProfile",
-            // note that _sshHost or _sshUser might be nil, thus marking the end
-            // of the list
-        _sshHost,                                       @"sshHost",
-        _sshUser,                                       @"sshUser",
 		nil,											nil];
+
+    // Values that can be nil are set one by one: inside the list above a nil
+    // would end it and silently drop every entry after it.
+    if ([_profile profileName])
+        [propertyDict setObject:[_profile profileName] forKey:@"lastProfile"];
+    if (_sshHost)
+        [propertyDict setObject:_sshHost forKey:@"sshHost"];
+    if (_sshUser)
+        [propertyDict setObject:_sshUser forKey:@"sshUser"];
     
     if (_sshHost && _sshPort)
         [propertyDict setObject:[NSNumber numberWithInt:_sshPort]
