@@ -307,7 +307,7 @@
         [alert setInformativeText:message ? message : @""];
         [alert addButtonWithTitle:ok];
         [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse returnCode) {
-            [self errorDidEnd:window returnCode:(int)returnCode contextInfo:nil];
+            [self errorDidEnd:self->window returnCode:(int)returnCode contextInfo:nil];
         }];
     } else {
         NSAlert *alert = [[NSAlert alloc] init];

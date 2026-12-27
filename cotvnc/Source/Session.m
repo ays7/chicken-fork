@@ -413,7 +413,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
             [alert setInformativeText:aReason ? aReason : @""];
             [alert addButtonWithTitle:NSLocalizedString(@"Okay", nil)];
             [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse returnCode) {
-                [self connectionTerminatedSheetDidEnd:window returnCode:(int)returnCode contextInfo:nil];
+                [self connectionTerminatedSheetDidEnd:self->window returnCode:(int)returnCode contextInfo:nil];
             }];
         }
     } else {
@@ -444,7 +444,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 				}
 				if ([window isVisible]) {
 					[alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse returnCode) {
-						[self connectionTerminatedSheetDidEnd:window returnCode:(int)returnCode contextInfo:nil];
+						[self connectionTerminatedSheetDidEnd:self->window returnCode:(int)returnCode contextInfo:nil];
 					}];
 				} else {
 					NSModalResponse returnCode = [alert runModal];
@@ -687,7 +687,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
     else
         [rememberNewPassword setHidden:YES];
     [window beginSheet:passwordSheet completionHandler:^(NSModalResponse returnCode) {
-        [passwordSheet orderOut:self];
+        [self->passwordSheet orderOut:self];
     }];
 }
 
@@ -2834,7 +2834,7 @@ static inline NSSize FrameSizeForContentSize(NSSize cSize, BOOL hasH, BOOL hasV)
 - (void)createReconnectSheet:(id)sender
 {
     [window beginSheet:_reconnectPanel completionHandler:^(NSModalResponse returnCode) {
-        [_reconnectPanel orderOut:self];
+        [self->_reconnectPanel orderOut:self];
     }];
     [_reconnectIndicator startAnimation:self];
 

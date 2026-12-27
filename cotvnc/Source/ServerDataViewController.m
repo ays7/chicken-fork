@@ -1199,7 +1199,7 @@ static NSMutableSet *sSelfTerminatingControllers = nil;
     if( [save state] )
     {
         ServerFromPrefs *s = [[ServerDataManager sharedInstance] addServer:mServer];
-        [s setRememberPassword:[rememberPwd state]];
+        [s setRememberPassword:([rememberPwd state] == NSControlStateValueOn)];
         server = s;
     } else
         server = mServer;

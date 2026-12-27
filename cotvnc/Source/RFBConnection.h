@@ -216,6 +216,7 @@
 - (BOOL)connectShared;
 - (BOOL)viewOnly;
 - (EventFilter *)eventFilter;
+- (FrameBuffer *)frameBuffer;
 - (Session *)session;
 - (SshTunnel *)sshTunnel;
 

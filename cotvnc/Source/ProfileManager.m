@@ -149,8 +149,8 @@ static NSString *kProfileDragEntry = @"net.sourceforge.chicken.ProfileDragEntry"
     Profile* profile = [self _currentProfile];
 	
     [profile setPixelFormatIndex:[[mPixelFormatMatrix selectedCell] tag]];
-    [profile setCopyRectEnabled:[mEnableCopyRect state]];
-    [profile setJpegEncodingEnabled:[mEnableJpegEncoding state]];
+    [profile setCopyRectEnabled:([mEnableCopyRect state] == NSControlStateValueOn)];
+    [profile setJpegEncodingEnabled:([mEnableJpegEncoding state] == NSControlStateValueOn)];
     
     tag = [[mEmulationPopup2 selectedItem] tag];
     [profile setEmulationScenario:(EventFilterEmulationScenario)tag forButton:2];

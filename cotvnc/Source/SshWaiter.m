@@ -98,11 +98,11 @@
     [alert addButtonWithTitle:NSLocalizedString(@"Cancel", nil)];
     [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse returnCode) {
         BOOL accept = (returnCode == NSAlertFirstButtonReturn);
-        [tunnel acceptKey:accept];
-        if ([delegate respondsToSelector:@selector(connectionSheetOver)])
-            [delegate connectionSheetOver];
+        [self->tunnel acceptKey:accept];
+        if ([self->delegate respondsToSelector:@selector(connectionSheetOver)])
+            [self->delegate connectionSheetOver];
         if (!accept)
-            [delegate connectionFailed];
+            [self->delegate connectionFailed];
     }];
 }
 
@@ -155,9 +155,9 @@
         if (returnCode == NSAlertSecondButtonReturn) {
             [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:urlStr]];
         }
-        if ([delegate respondsToSelector:@selector(connectionSheetOver)])
-            [delegate connectionSheetOver];
-        [delegate connectionFailed];
+        if ([self->delegate respondsToSelector:@selector(connectionSheetOver)])
+            [self->delegate connectionSheetOver];
+        [self->delegate connectionFailed];
     };
 
     if (window) {

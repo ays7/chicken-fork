@@ -21,6 +21,7 @@ jobs:
             -project cotvnc/ChickenFork.xcodeproj \
             -scheme "Chicken Fork" \
             -configuration Deployment \
+            -destination "generic/platform=macOS" \
             -derivedDataPath ./DerivedData \
             ONLY_ACTIVE_ARCH=NO \
             ARCHS="x86_64 arm64" \

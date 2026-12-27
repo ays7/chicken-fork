@@ -15,6 +15,14 @@ import Foundation
     func discoveryDidCompleteWithError(_ error: String?)
 }
 
+private final class WeakDelegateBox: @unchecked Sendable {
+    weak var value: NetworkDiscoveryDelegate?
+
+    init(_ value: NetworkDiscoveryDelegate) {
+        self.value = value
+    }
+}
+
 @objcMembers
 public final class NetworkDiscoveryManager: NSObject {
     public static let shared = NetworkDiscoveryManager()
@@ -78,7 +86,9 @@ public final class NetworkDiscoveryManager: NSObject {
 
         setScanning(true)
 
-        scanTask = Task.detached(priority: .utility) { [weak self, weak delegate] in
+        let delegateBox = WeakDelegateBox(delegate)
+
+        scanTask = Task.detached(priority: .utility) { [weak self] in
             guard let self else { return }
 
             let excludedIPs = Self.resolveIPv4Addresses(for: excludedHosts)
@@ -86,7 +96,7 @@ public final class NetworkDiscoveryManager: NSObject {
             guard !filteredTargets.isEmpty else {
                 self.setScanning(false)
                 await MainActor.run {
-                    delegate?.discoveryDidCompleteWithError(nil)
+                    delegateBox.value?.discoveryDidCompleteWithError(nil)
                 }
                 return
             }
@@ -111,7 +121,7 @@ public final class NetworkDiscoveryManager: NSObject {
                     nextSlotNs = scheduledNs + minGapNs
                     let delayNs = scheduledNs > nowNs ? (scheduledNs - nowNs) : 0
 
-                    group.addTask { [weak delegate] in
+                    group.addTask {
                         if delayNs > 0 {
                             try? await Task.sleep(nanoseconds: delayNs)
                         }
@@ -122,13 +132,13 @@ public final class NetworkDiscoveryManager: NSObject {
                                 HostNameResolver.sanitizeHostname($0, ipStr: hit.ip)
                             }
                             await MainActor.run {
-                                delegate?.discoveryDidFindHost(hit.ip, port: hit.port, initialName: initialName)
+                                delegateBox.value?.discoveryDidFindHost(hit.ip, port: hit.port, initialName: initialName)
                             }
 
                             if !Task.isCancelled {
                                 if let resolved = await HostNameResolver.resolve(ipAddr: ip, sharedCertCN: hit.certCN) {
                                     await MainActor.run {
-                                        delegate?.discoveryDidUpdateHost(hit.ip, port: hit.port, resolvedName: resolved)
+                                        delegateBox.value?.discoveryDidUpdateHost(hit.ip, port: hit.port, resolvedName: resolved)
                                     }
                                 }
                             }
@@ -146,7 +156,7 @@ public final class NetworkDiscoveryManager: NSObject {
                     if scanned % 8 == 0 || scanned == total {
                         let currentScanned = scanned
                         await MainActor.run {
-                            delegate?.discoveryDidUpdateProgress(currentScanned, total: total)
+                            delegateBox.value?.discoveryDidUpdateProgress(currentScanned, total: total)
                         }
                     }
                     if !Task.isCancelled {
@@ -157,7 +167,7 @@ public final class NetworkDiscoveryManager: NSObject {
 
             self.setScanning(false)
             await MainActor.run {
-                delegate?.discoveryDidCompleteWithError(nil)
+                delegateBox.value?.discoveryDidCompleteWithError(nil)
             }
         }
     }

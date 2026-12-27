@@ -40,7 +40,7 @@
 - (void)runSheetOnWindow:(NSWindow *)window
 {
     [window beginSheet:panel completionHandler:^(NSModalResponse returnCode) {
-        [panel orderOut:self];
+        [self->panel orderOut:self];
     }];
 }
 

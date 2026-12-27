@@ -11,6 +11,7 @@ xcodebuild \
     -project ChickenFork.xcodeproj \
     -scheme "Chicken Fork" \
     -configuration Deployment \
+    -destination "generic/platform=macOS" \
     -derivedDataPath "$DERIVED_DATA" \
     ONLY_ACTIVE_ARCH=NO \
     ARCHS="x86_64 arm64"

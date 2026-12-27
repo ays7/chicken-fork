@@ -318,7 +318,8 @@ static BOOL rdp_diag_should_log(int64_t *lastMs, int64_t nowMs, int64_t interval
     rdpSettings *settings = ctx->settings;
 
     NSString *targetHost = [server_ host];
-    in_port_t targetPort = [server_ port];
+    int rawPort = [server_ port];
+    in_port_t targetPort = (rawPort > 0 && rawPort <= UINT16_MAX) ? (in_port_t)rawPort : 0;
     if (sshTunnel != nil)
     {
         targetHost = @"127.0.0.1";

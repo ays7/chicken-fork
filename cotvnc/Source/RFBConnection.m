@@ -2225,6 +2225,11 @@ static NSData *compressZlib(NSData *uncompressedData) {
     [[rfbView window] invalidateCursorRectsForView: rfbView];
 }
 
+- (FrameBuffer *)frameBuffer
+{
+    return frameBuffer;
+}
+
 - (NSString *)infoString
 {
     NSString    *endian;

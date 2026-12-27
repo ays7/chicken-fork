@@ -322,11 +322,12 @@ static void ARDAppendVideoCodec(NSMutableData *stream, uint64_t codecID, const u
 
 - (NSData *)_audioBlob
 {
+    uint32_t audioSSRC = _audioSSRC;
     NSMutableData *blob = [NSMutableData data];
     ARDPBUint(blob, 1, 1);
     ARDPBUint(blob, 2, 1);
     ARDPBMessage(blob, 3, ^(NSMutableData *s) {
-        ARDPBUint(s, 1, (uint64_t)_audioSSRC);
+        ARDPBUint(s, 1, (uint64_t)audioSSRC);
         ARDPBUint(s, 2, 0);
         ARDPBUint(s, 3, 0);
         ARDPBUint(s, 4, 0x5E7FULL); // RTP payload types bitmask including AAC-ELD PT 101
@@ -339,24 +340,30 @@ static void ARDAppendVideoCodec(NSMutableData *stream, uint64_t codecID, const u
 
 - (NSData *)_videoBlob
 {
+    uint32_t videoSSRC = _videoSSRC;
+    ARDMediaVideoCodec videoCodec = _videoCodec;
+    uint16_t videoWidth = _videoWidth;
+    uint16_t videoHeight = _videoHeight;
+    NSUInteger tilesPerFrame = _tilesPerFrame;
+    BOOL offersHDR = _offersHDR;
     NSMutableData *blob = [NSMutableData data];
     ARDPBUint(blob, 1, 1);
     ARDPBUint(blob, 2, 1);
     ARDPBMessage(blob, 5, ^(NSMutableData *s) {
-        ARDPBUint(s, 1, (uint64_t)_videoSSRC);
+        ARDPBUint(s, 1, (uint64_t)videoSSRC);
         ARDPBUint(s, 2, 0);
         const uint64_t h264Levels[4] = { 1, 2, 1, 2 };
         ARDAppendVideoCodec(s, 123, h264Levels, 4, @"FLS;MS:-1;LF:-1;LTR;CABAC;POS:0;EOD:1;HTS:2;RR:3;AR:4/3,5/8;XR:4/3,5/8;", 1);
-        if (_videoCodec == ARDMediaVideoCodecHEVC) {
+        if (videoCodec == ARDMediaVideoCodecHEVC) {
             const uint64_t hevcLevels[2] = { 1, 2 };
             ARDAppendVideoCodec(s, 100, hevcLevels, 2, @"FLS;LF:-1;POS:5;EOD:1;HTS:2;RR:3;POSE:4;AR:4/3,5/8;XR:4/3,5/8;", 14);
         }
-        ARDPBUint(s, 4, (uint64_t)_videoWidth);
-        ARDPBUint(s, 5, (uint64_t)_videoHeight);
-        ARDPBUint(s, 6, (uint64_t)MAX(_tilesPerFrame, (NSUInteger)1));
+        ARDPBUint(s, 4, (uint64_t)videoWidth);
+        ARDPBUint(s, 5, (uint64_t)videoHeight);
+        ARDPBUint(s, 6, (uint64_t)MAX(tilesPerFrame, (NSUInteger)1));
         ARDPBUint(s, 7, 1);
         ARDPBUint(s, 8, 63);
-        ARDPBUint(s, 9, _offersHDR ? 0x9ULL : 0x1ULL);
+        ARDPBUint(s, 9, offersHDR ? 0x9ULL : 0x1ULL);
         ARDPBUint(s, 12, 1);
     });
     ARDAppendBlobTail(blob, kVideoRateEntries, 10, 17169649764516085760ULL);
