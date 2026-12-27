@@ -1195,7 +1195,7 @@ static ServerDataManager* gInstance = nil;
                                        modifiers:(NSEventModifierFlags *)outModifiers
                                  excludingServer:(nullable id<IServerData>)excludedServer
 {
-    NSArray<NSString *> *digits = @[@"1", @"2", @"3", @"4", @"5", @"6", @"7", @"8", @"9", @"0"];
+    NSArray<NSString *> *digits = @[@"1", @"2", @"3", @"4", @"5", @"6", @"7", @"8", @"9"];
     NSEventModifierFlags cmd = NSEventModifierFlagCommand;
     KeyEquivalentManager *keyMgr = [KeyEquivalentManager defaultManager];
 

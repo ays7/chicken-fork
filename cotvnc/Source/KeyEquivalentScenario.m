@@ -132,6 +132,26 @@
 }
 
 
++ (NSMenuItem *)menuItemWithAction:(SEL)action inMenu:(NSMenu *)menu
+{
+	if (!action || !menu)
+		return nil;
+
+	for (NSMenuItem *menuItem in [menu itemArray])
+	{
+		if ([menuItem action] == action)
+			return menuItem;
+		if ([menuItem hasSubmenu])
+		{
+			NSMenuItem *found = [self menuItemWithAction:action inMenu:[menuItem submenu]];
+			if (found)
+				return found;
+		}
+	}
+	return nil;
+}
+
+
 #pragma mark -
 #pragma mark Accessing Key Equivalents
 
@@ -196,17 +216,19 @@
 
 - (void)removeEntry: (KeyEquivalentEntry *)entry
 {
-	NSEnumerator *keyEquivalentEnumerator = [mEquivalentToEntryMapping keyEnumerator];
-	KeyEquivalent *thisKeyEquivalent;
-	
-	while ( thisKeyEquivalent = [keyEquivalentEnumerator nextObject] )
+	if (!entry)
+		return;
+
+	NSMutableArray *keysToRemove = [NSMutableArray array];
+	for (KeyEquivalent *thisKeyEquivalent in mEquivalentToEntryMapping)
 	{
-		KeyEquivalentEntry *thisEntry = [mEquivalentToEntryMapping objectForKey: thisKeyEquivalent];
-		if ( entry && [entry isEqualToEntry: thisEntry] )
+		KeyEquivalentEntry *thisEntry = [mEquivalentToEntryMapping objectForKey:thisKeyEquivalent];
+		if ([entry isEqualToEntry:thisEntry])
 		{
-			[mEquivalentToEntryMapping removeObjectForKey: thisKeyEquivalent];
+			[keysToRemove addObject:thisKeyEquivalent];
 		}
 	}
+	[mEquivalentToEntryMapping removeObjectsForKeys:keysToRemove];
 }
 
 #pragma mark -

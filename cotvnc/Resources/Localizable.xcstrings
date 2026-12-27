@@ -2545,31 +2545,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Assigns an app-wide keyboard shortcut to jump directly to this session's window/Space or start connecting if disconnected—even from inside active full-screen sessions. Checking it on a blank slot auto-picks the next free ⌘1–⌘9, ⌘0 shortcut."
+            "value" : "Assigns an app-wide keyboard shortcut to jump directly to this session's window/Space or start connecting if disconnected—even from inside active full-screen sessions. Checking it on a blank slot auto-picks the next free ⌘1–⌘9 shortcut."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Attribue un raccourci clavier global dans l'application pour basculer directement vers la fenêtre/Space de cette session ou lancer la connexion si elle est fermée — même depuis une session plein écran active. Cocher sur un champ vide choisit automatiquement le prochain raccourci libre parmi ⌘1–⌘9, ⌘0."
+            "value" : "Attribue un raccourci clavier global dans l'application pour basculer directement vers la fenêtre/Space de cette session ou lancer la connexion si elle est fermée — même depuis une session plein écran active. Cocher sur un champ vide choisit automatiquement le prochain raccourci libre parmi ⌘1–⌘9."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Assegna una scorciatoia da tastiera globale nell'app per passare direttamente alla finestra/Space di questa sessione o avviare la connessione se disconnessa, anche da sessioni attive a schermo intero. Selezionandola su uno slot vuoto sceglie automaticamente il prossimo tasto libero tra ⌘1–⌘9, ⌘0."
+            "value" : "Assegna una scorciatoia da tastiera globale nell'app per passare direttamente alla finestra/Space di questa sessione o avviare la connessione se disconnessa, anche da sessioni attive a schermo intero. Selezionandola su uno slot vuoto sceglie automaticamente il prossimo tasto libero tra ⌘1–⌘9."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アプリ全体で有効なキーボードショートカットを割り当て、このセッションのウィンドウ／Space へ即座に切り替えたり、未接続時に接続を開始したりできます（アクティブなフルスクリーンセッション内からも有効）。空欄でオンにすると空いている ⌘1〜⌘9、⌘0 が自動選択されます。"
+            "value" : "アプリ全体で有効なキーボードショートカットを割り当て、このセッションのウィンドウ／Space へ即座に切り替えたり、未接続時に接続を開始したりできます（アクティブなフルスクリーンセッション内からも有効）。空欄でオンにすると空いている ⌘1〜⌘9 が自動選択されます。"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Призначає загальнопрограмне сполучення клавіш для миттєвого переходу до вікна/Space цієї сесії або підключення, якщо вона закрита — навіть з активної повноекранної сесії. Увімкнення на порожньому полі автоматично вибирає наступне вільне серед ⌘1–⌘9, ⌘0."
+            "value" : "Призначає загальнопрограмне сполучення клавіш для миттєвого переходу до вікна/Space цієї сесії або підключення, якщо вона закрита — навіть з активної повноекранної сесії. Увімкнення на порожньому полі автоматично вибирає наступне вільне серед ⌘1–⌘9."
           }
         }
       }

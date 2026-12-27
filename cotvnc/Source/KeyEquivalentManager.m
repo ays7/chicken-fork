@@ -21,11 +21,13 @@
 NSString *kNonConnectionWindowFrontmostScenario = @"NonConnectionWindowFrontmostScenario";
 NSString *kConnectionWindowFrontmostScenario = @"ConnectionWindowFrontmostScenario";
 NSString * const KeyEquivalentsDidChangeNotification = @"KeyEquivalentsDidChangeNotification";
+static NSString * const kKeyEquivalentsCmd0MigratedKey = @"KeyEquivalentsCmd0Migrated";
 
 
 @interface KeyEquivalentManager(Private)
 
 - (void)loadScenarios;
+- (void)migrateLegacyCmd0ShortcutIfNeeded;
 
 @end
 
@@ -180,7 +182,72 @@ NSString * const KeyEquivalentsDidChangeNotification = @"KeyEquivalentsDidChange
 	[self loadScenariosFromPreferences];
 	if ( ! mScenarioDict || [mScenarioDict count] == 0 )
 		[self loadScenariosFromDefaults];
+	else
+		[self migrateLegacyCmd0ShortcutIfNeeded];
 	NSParameterAssert( mScenarioDict && [mScenarioDict count] > 0 );
+}
+
+
+- (void)migrateLegacyCmd0ShortcutIfNeeded
+{
+	NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+	if ([defaults boolForKey:kKeyEquivalentsCmd0MigratedKey])
+		return;
+
+	NSMenuItem *openItem = [KeyEquivalentScenario menuItemWithAction:@selector(showConnectionDialog:)
+	                                                        inMenu:[NSApp mainMenu]];
+	if (!openItem)
+		return;
+
+	BOOL changed = NO;
+
+	KeyEquivalentScenario *nonConn = [mScenarioDict objectForKey:kNonConnectionWindowFrontmostScenario];
+	if (nonConn)
+	{
+		KeyEquivalent *existing = [nonConn keyEquivalentForMenuItem:openItem];
+		if (existing)
+		{
+			NSEventModifierFlags existingMods = 0;
+			NSString *existingChars = [KeyEquivalent canonicalCharacters:[existing characters]
+			                                                   modifiers:[existing modifiers]
+			                                         normalizedModifiers:&existingMods];
+			if (existingChars && [existingChars isEqualToString:@"o"] &&
+				existingMods == NSEventModifierFlagCommand &&
+				[nonConn menuItemMatchingCanonicalCharacters:@"0" modifiers:NSEventModifierFlagCommand] == nil)
+			{
+				KeyEquivalentEntry *entry = [nonConn entryForKeyEquivalent:existing];
+				if (entry)
+				{
+					[nonConn removeEntry:entry];
+					KeyEquivalent *cmd0 = [[KeyEquivalent alloc] initWithCharacters:@"0"
+					                                                      modifiers:NSEventModifierFlagCommand];
+					[nonConn setEntry:entry forEquivalent:cmd0];
+					changed = YES;
+				}
+			}
+		}
+	}
+
+	KeyEquivalentScenario *conn = [mScenarioDict objectForKey:kConnectionWindowFrontmostScenario];
+	if (!conn)
+	{
+		conn = [[KeyEquivalentScenario alloc] init];
+		[mScenarioDict setObject:conn forKey:kConnectionWindowFrontmostScenario];
+		changed = YES;
+	}
+	if ([conn keyEquivalentForMenuItem:openItem] == nil &&
+		[conn menuItemMatchingCanonicalCharacters:@"0" modifiers:NSEventModifierFlagCommand] == nil)
+	{
+		KeyEquivalentEntry *entry = [[KeyEquivalentEntry alloc] initWithMenuItem:openItem];
+		KeyEquivalent *cmd0 = [[KeyEquivalent alloc] initWithCharacters:@"0"
+		                                                      modifiers:NSEventModifierFlagCommand];
+		[conn setEntry:entry forEquivalent:cmd0];
+		changed = YES;
+	}
+
+	if (changed)
+		[self makeScenariosPersistant];
+	[defaults setBool:YES forKey:kKeyEquivalentsCmd0MigratedKey];
 }
 
 
@@ -203,6 +270,16 @@ NSString * const KeyEquivalentsDidChangeNotification = @"KeyEquivalentsDidChange
     KeyEquivalentScenario   *minimal;
     
     minimal = [[KeyEquivalentScenario alloc] init];
+    NSMenuItem *openItem = [KeyEquivalentScenario menuItemWithAction:@selector(showConnectionDialog:)
+                                                              inMenu:[NSApp mainMenu]];
+    if (openItem)
+    {
+        KeyEquivalent *cmd0 = [[KeyEquivalent alloc] initWithCharacters:@"0"
+                                                              modifiers:NSEventModifierFlagCommand];
+        KeyEquivalentEntry *openEntry = [[KeyEquivalentEntry alloc] initWithMenuItem:openItem];
+        [minimal setEntry:openEntry forEquivalent:cmd0];
+        [[NSUserDefaults standardUserDefaults] setBool:YES forKey:kKeyEquivalentsCmd0MigratedKey];
+    }
 
     mScenarioDict = [[NSMutableDictionary alloc] init];
     [mScenarioDict setObject:[standardKeyEquivalents copy]
@@ -292,8 +369,13 @@ NSString * const KeyEquivalentsDidChangeNotification = @"KeyEquivalentsDidChange
 
 - (BOOL)performEquivalentWithCharacters: (NSString *)characters modifiers: (unsigned int)modifiers
 {
-	KeyEquivalent *keyEquivalent = [[KeyEquivalent alloc] initWithCharacters: characters modifiers: modifiers];
-	NSMenuItem *menuItem = [mCurrentScenario menuItemForKeyEquivalent: keyEquivalent];
+	NSEventModifierFlags normMods = 0;
+	NSString *normChars = [KeyEquivalent canonicalCharacters:characters
+	                                               modifiers:modifiers
+	                                     normalizedModifiers:&normMods];
+	if (!normChars)
+		return NO;
+	NSMenuItem *menuItem = [mCurrentScenario menuItemMatchingCanonicalCharacters:normChars modifiers:normMods];
 	if ( menuItem )
 	{
 		[NSApp sendAction: [menuItem action] to: [menuItem target] from: menuItem];

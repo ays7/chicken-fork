@@ -76,7 +76,7 @@
                                     <action selector="showNewConnectionDialog:" target="1367" id="1478"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="Open Connection…" keyEquivalent="o" id="53">
+                            <menuItem title="Open Connection…" keyEquivalent="0" id="53">
                                 <connections>
                                     <action selector="showConnectionDialog:" target="1367" id="1374"/>
                                 </connections>

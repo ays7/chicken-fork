@@ -87,11 +87,26 @@
 			// our view as a keyDown: event.
             if ( NSEventTypeKeyDown == eventType )
 			{
-				unsigned int modifiers = [anEvent modifierFlags] & 0xFFFF0000;
+				NSEventModifierFlags normMods = 0;
+				NSString *normChars = [KeyEquivalent canonicalCharactersForEvent:anEvent normalizedModifiers:&normMods];
+				BOOL isAppleSystemShortcut =
+					normChars && [normChars isEqualToString:@"q"] &&
+					(normMods == (NSEventModifierFlagControl | NSEventModifierFlagCommand) ||
+					 normMods == (NSEventModifierFlagShift | NSEventModifierFlagCommand) ||
+					 normMods == (NSEventModifierFlagOption | NSEventModifierFlagShift | NSEventModifierFlagCommand));
+				if (isAppleSystemShortcut)
+				{
+					lastCharacters = characters;
+					lastSwallowedKeyCode = (int32_t)[anEvent keyCode];
+					id<RemoteConnection> delegate = [rfbView delegate];
+					[[delegate eventFilter] clearAllEmulationStates];
+					[super sendEvent:anEvent];
+					return;
+				}
 				
 				lastCharacters = nil;
 				lastSwallowedKeyCode = -1;
-				if ( [keyManager performEquivalentWithCharacters: characters modifiers: modifiers] ||
+				if ( [keyManager performEquivalentWithCharacters: normChars modifiers: (unsigned int)normMods] ||
 					 (![self isModalOrSheetActive] &&
 					  [[RFBConnectionManager sharedManager] performConnectionShortcutWithEvent:anEvent]) )
 				{

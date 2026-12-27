@@ -25,6 +25,9 @@
 // Persistance
 - (NSArray *)propertyList;
 
+// Lookup Helpers
++ (NSMenuItem *)menuItemWithAction:(SEL)action inMenu:(NSMenu *)menu;
+
 // Accessing Key Equivalents
 - (KeyEquivalentEntry *)entryForKeyEquivalent: (KeyEquivalent *)equivalent;
 - (NSMenuItem *)menuItemForKeyEquivalent: (KeyEquivalent *)equivalent;
