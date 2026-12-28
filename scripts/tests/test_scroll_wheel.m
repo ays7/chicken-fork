@@ -52,27 +52,62 @@ static void test_rfb_button_masks(void)
 static void test_rfb_discrete_accumulation(void)
 {
     CGFloat acc = 0.0;
-    check_int("rfb sub-threshold 1", ScrollConsumeDiscreteSteps(8.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 0);
-    check_int("rfb sub-threshold 2", ScrollConsumeDiscreteSteps(8.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 0);
+    check_int("rfb sub-threshold 1", ScrollConsumeDiscreteSteps(12.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 0);
+    check_int("rfb sub-threshold 2", ScrollConsumeDiscreteSteps(12.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 0);
     check_int("rfb crosses threshold", ScrollConsumeDiscreteSteps(5.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 1);
     check_double("rfb remainder", acc, 1.0);
 
     // Direction reversal resets remainder
-    check_int("rfb reversal negative", ScrollConsumeDiscreteSteps(-19.5, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 0);
-    check_double("rfb reversal remainder", acc, -19.5);
+    check_int("rfb reversal negative", ScrollConsumeDiscreteSteps(-27.5, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 0);
+    check_double("rfb reversal remainder", acc, -27.5);
     check_int("rfb reversal crosses", ScrollConsumeDiscreteSteps(-1.5, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), -1);
     check_double("rfb reversal final remainder", acc, -1.0);
 
-    // Clamping to max steps and clearing overflow
-    check_int("rfb clamp positive", ScrollConsumeDiscreteSteps(120.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 5);
+    // Clamping to max steps (2) and clearing overflow
+    check_int("rfb clamp positive", ScrollConsumeDiscreteSteps(120.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 2);
     check_double("rfb clamp positive clears acc", acc, 0.0);
-    check_int("rfb clamp negative", ScrollConsumeDiscreteSteps(-120.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), -5);
+    check_int("rfb clamp negative", ScrollConsumeDiscreteSteps(-120.0, true, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), -2);
     check_double("rfb clamp negative clears acc", acc, 0.0);
 
-    // Non-precise wheel emits 1 click per line immediately
-    check_int("rfb line +1", ScrollConsumeDiscreteSteps(1.0, false, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), 1);
-    check_int("rfb line -2", ScrollConsumeDiscreteSteps(-2.0, false, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc), -2);
-    check_double("rfb line remainder", acc, 0.0);
+    // Initial threshold: first click triggers at 12.0 pt, repeat steps at 28.0 pt, burst cap 2
+    bool active = false;
+    check_int("rfb initial sub", ScrollConsumeDiscreteStepsWithInitial(6.0, true, kRFBScrollPreciseInitialStep, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc, &active), 0);
+    check_int("rfb initial still inactive", active ? 1 : 0, 0);
+    check_int("rfb initial triggers", ScrollConsumeDiscreteStepsWithInitial(8.0, true, kRFBScrollPreciseInitialStep, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc, &active), 1);
+    check_int("rfb initial now active", active ? 1 : 0, 1);
+    check_double("rfb initial remainder", acc, 2.0);
+    // Repeat step now requires 28.0 pt total (2.0 + 20.0 < 28.0, then + 10.0 = 32.0 -> 1 click, rem 4.0)
+    check_int("rfb repeat sub", ScrollConsumeDiscreteStepsWithInitial(20.0, true, kRFBScrollPreciseInitialStep, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc, &active), 0);
+    check_int("rfb repeat triggers", ScrollConsumeDiscreteStepsWithInitial(10.0, true, kRFBScrollPreciseInitialStep, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc, &active), 1);
+    check_double("rfb repeat remainder", acc, 4.0);
+    // Direction reversal resets active so the reverse direction gets the initial threshold again
+    check_int("rfb reverse initial triggers", ScrollConsumeDiscreteStepsWithInitial(-13.0, true, kRFBScrollPreciseInitialStep, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc, &active), -1);
+    check_int("rfb reverse active", active ? 1 : 0, 1);
+    check_double("rfb reverse remainder", acc, -1.0);
+    // Single-event multi-step keeps sub-step remainder when not overflowing maxSteps
+    acc = 0.0;
+    active = false;
+    check_int("rfb initial+repeat in one event", ScrollConsumeDiscreteStepsWithInitial(45.0, true, kRFBScrollPreciseInitialStep, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc, &active), 2);
+    check_double("rfb initial+repeat keeps rem", acc, 5.0);
+    // Overflow beyond maxSteps clears remainder
+    acc = 0.0;
+    active = false;
+    check_int("rfb initial+repeat overflow", ScrollConsumeDiscreteStepsWithInitial(120.0, true, kRFBScrollPreciseInitialStep, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxScrollStepsPerEvent, &acc, &active), 2);
+    check_double("rfb initial+repeat overflow clears acc", acc, 0.0);
+
+    // Non-precise wheel emits at most 1 click per event and clears overflow so
+    // macOS scroll speed multipliers don't send bursts of remote wheel notches
+    acc = 0.0;
+    active = false;
+    check_int("rfb line +1", ScrollConsumeDiscreteStepsWithInitial(1.0, false, kRFBScrollPreciseInitialStep, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxLineStepsPerEvent, &acc, &active), 1);
+    check_double("rfb line +1 rem", acc, 0.0);
+    check_int("rfb line +3 clamped", ScrollConsumeDiscreteStepsWithInitial(3.0, false, kRFBScrollPreciseInitialStep, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxLineStepsPerEvent, &acc, &active), 1);
+    check_double("rfb line +3 clears acc", acc, 0.0);
+    check_int("rfb line -5 clamped", ScrollConsumeDiscreteStepsWithInitial(-5.0, false, kRFBScrollPreciseInitialStep, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxLineStepsPerEvent, &acc, &active), -1);
+    check_double("rfb line -5 clears acc", acc, 0.0);
+    check_int("rfb line fractional 1", ScrollConsumeDiscreteStepsWithInitial(0.6, false, kRFBScrollPreciseInitialStep, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxLineStepsPerEvent, &acc, &active), 0);
+    check_int("rfb line fractional 2", ScrollConsumeDiscreteStepsWithInitial(0.6, false, kRFBScrollPreciseInitialStep, kRFBScrollPreciseStep, kRFBScrollLineStep, kRFBMaxLineStepsPerEvent, &acc, &active), 1);
+    check_double("rfb line fractional rem", acc, 0.2);
 
     // Zero delta leaves accumulator unchanged
     acc = 3.5;

@@ -1015,18 +1015,33 @@
     if (_inputGatedForVirtualDisplayDecision)
         return;
 
-    int stepsY = ScrollConsumeDiscreteSteps(deltaY,
-                                            isPrecise ? true : false,
-                                            kRFBScrollPreciseStep,
-                                            kRFBScrollLineStep,
-                                            kRFBMaxScrollStepsPerEvent,
-                                            &_scrollAccumulatorY);
-    int stepsX = ScrollConsumeDiscreteSteps(deltaX,
-                                            isPrecise ? true : false,
-                                            kRFBScrollPreciseStep,
-                                            kRFBScrollLineStep,
-                                            kRFBMaxScrollStepsPerEvent,
-                                            &_scrollAccumulatorX);
+    int maxSteps = isPrecise ? kRFBMaxScrollStepsPerEvent : kRFBMaxLineStepsPerEvent;
+    bool activeY = _scrollActiveY ? true : false;
+    bool activeX = _scrollActiveX ? true : false;
+    int stepsY = ScrollConsumeDiscreteStepsWithInitial(deltaY,
+                                                       isPrecise ? true : false,
+                                                       kRFBScrollPreciseInitialStep,
+                                                       kRFBScrollPreciseStep,
+                                                       kRFBScrollLineStep,
+                                                       maxSteps,
+                                                       &_scrollAccumulatorY,
+                                                       &activeY);
+    int stepsX = ScrollConsumeDiscreteStepsWithInitial(deltaX,
+                                                       isPrecise ? true : false,
+                                                       kRFBScrollPreciseInitialStep,
+                                                       kRFBScrollPreciseStep,
+                                                       kRFBScrollLineStep,
+                                                       maxSteps,
+                                                       &_scrollAccumulatorX,
+                                                       &activeX);
+    _scrollActiveY = activeY ? YES : NO;
+    _scrollActiveX = activeX ? YES : NO;
+
+    DiagnosticLog(DiagnosticLogLevelVerbose,
+                  @"RFBConnection scrollAt: dx=%.2f dy=%.2f precise=%d -> stepsX=%d stepsY=%d (accX=%.2f actX=%d accY=%.2f actY=%d)",
+                  deltaX, deltaY, isPrecise ? 1 : 0, stepsX, stepsY,
+                  _scrollAccumulatorX, _scrollActiveX ? 1 : 0,
+                  _scrollAccumulatorY, _scrollActiveY ? 1 : 0);
 
     if (stepsY != 0)
     {
@@ -1054,6 +1069,8 @@
 {
     _scrollAccumulatorX = 0.0;
     _scrollAccumulatorY = 0.0;
+    _scrollActiveX = NO;
+    _scrollActiveY = NO;
 }
 
 - (void)sendModifier:(unsigned int)m pressed: (BOOL)pressed

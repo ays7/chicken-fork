@@ -84,6 +84,8 @@
     NSDate  *lastMouseMovement;
     CGFloat _scrollAccumulatorX;
     CGFloat _scrollAccumulatorY;
+    BOOL    _scrollActiveX;
+    BOOL    _scrollActiveY;
     unichar highSurrogate[2];
 
     SshTunnel   *sshTunnel;
